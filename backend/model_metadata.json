@@ -1,43 +1,506 @@
 {
-  "model_type": "VotingClassifier (XGBoost + RF + GB + LR)",
-  "threshold": 0.43000000000000005,
+  "model_type": "Hist Gradient Boosting (monotonic) + isotonic calibration",
+  "target": "Cardiovascular disease (presence), Cardiovascular Disease dataset",
+  "trained_at": "2026-12-18T14:13:32+00:00",
+  "sklearn_version": "1.8.0",
   "features": [
     "age",
-    "gender",
+    "male",
     "bmi",
-    "blood_pressure",
-    "cholesterol",
-    "glucose",
-    "smoking_status",
-    "physical_activity",
-    "alcohol_intake",
-    "age_group",
-    "bmi_category",
-    "bp_category",
-    "glucose_category",
+    "ap_hi",
+    "ap_lo",
     "pulse_pressure",
-    "metabolic_risk",
-    "bmi_glucose_interaction",
-    "age_bp_interaction",
-    "smoking_bp_risk",
-    "smoking_glucose_risk",
-    "activity_bmi_risk",
-    "activity_glucose_risk",
-    "alcohol_liver_risk"
+    "chol_level",
+    "gluc_level",
+    "smoker",
+    "alcohol",
+    "active"
   ],
-  "accuracy": 0.8347883189122374,
-  "roc_auc": 0.9159969542975058,
-  "f1": 0.8422178773010661,
-  "precision": 0.8262159814707586,
-  "recall": 0.8588518546384771,
-  "cv_roc_auc_mean": 0.9165092774267972,
-  "cv_roc_auc_std": 0.0008865852442983295,
-  "cv_accuracy_mean": 0.8374087301445737,
-  "datasets_used": [
-    "Heart Disease UCI",
-    "PIMA Diabetes",
-    "Stroke",
-    "NHANES",
-    "Cardiovascular"
-  ]
+  "monotonic_constraints": {
+    "age": 1,
+    "male": 0,
+    "bmi": 1,
+    "ap_hi": 1,
+    "ap_lo": 1,
+    "pulse_pressure": 1,
+    "chol_level": 1,
+    "gluc_level": 1,
+    "smoker": 1,
+    "alcohol": 1,
+    "active": -1
+  },
+  "threshold": 0.51,
+  "risk_tiers": [
+    {
+      "name": "Low Risk",
+      "min": 0.0,
+      "max": 0.35,
+      "share_of_patients": 0.39332295113879695,
+      "observed_disease_rate": 0.2237070032170255
+    },
+    {
+      "name": "Moderate Risk",
+      "min": 0.35,
+      "max": 0.65,
+      "share_of_patients": 0.27029394588281097,
+      "observed_disease_rate": 0.4792942023766655
+    },
+    {
+      "name": "High Risk",
+      "min": 0.65,
+      "max": 1.0,
+      "share_of_patients": 0.3363831029783921,
+      "observed_disease_rate": 0.8243634259259259
+    }
+  ],
+  "dataset": {
+    "rows_raw": 70000,
+    "rows_clean": 68490,
+    "rows_removed": 1510,
+    "name": "Cardiovascular Disease dataset (70k patients)",
+    "prevalence": 0.4948021608994014,
+    "train_rows": 58216,
+    "test_rows": 10274
+  },
+  "metrics": {
+    "accuracy": 0.7393420284212575,
+    "roc_auc": 0.8033056405755181,
+    "f1": 0.7241450350226617,
+    "precision": 0.7601643598615917,
+    "recall": 0.6913847364280095,
+    "specificity": 0.7863198458574181,
+    "brier": 0.1790576326138546
+  },
+  "confusion_matrix": {
+    "tn": 4081,
+    "fp": 1109,
+    "fn": 1569,
+    "tp": 3515
+  },
+  "roc_curve": [
+    [
+      0.0,
+      0.0
+    ],
+    [
+      0.0029,
+      0.0199
+    ],
+    [
+      0.0329,
+      0.1998
+    ],
+    [
+      0.041,
+      0.2559
+    ],
+    [
+      0.0522,
+      0.3078
+    ],
+    [
+      0.0582,
+      0.3387
+    ],
+    [
+      0.0659,
+      0.3704
+    ],
+    [
+      0.0775,
+      0.4237
+    ],
+    [
+      0.0825,
+      0.4447
+    ],
+    [
+      0.0938,
+      0.4884
+    ],
+    [
+      0.096,
+      0.4988
+    ],
+    [
+      0.099,
+      0.5085
+    ],
+    [
+      0.1054,
+      0.5323
+    ],
+    [
+      0.1104,
+      0.5425
+    ],
+    [
+      0.1137,
+      0.5517
+    ],
+    [
+      0.1177,
+      0.5616
+    ],
+    [
+      0.126,
+      0.5751
+    ],
+    [
+      0.1518,
+      0.6139
+    ],
+    [
+      0.1663,
+      0.6363
+    ],
+    [
+      0.1798,
+      0.6564
+    ],
+    [
+      0.1936,
+      0.6715
+    ],
+    [
+      0.2039,
+      0.6804
+    ],
+    [
+      0.2175,
+      0.6959
+    ],
+    [
+      0.2306,
+      0.704
+    ],
+    [
+      0.2443,
+      0.716
+    ],
+    [
+      0.2599,
+      0.7293
+    ],
+    [
+      0.2809,
+      0.7453
+    ],
+    [
+      0.2934,
+      0.7585
+    ],
+    [
+      0.3012,
+      0.7628
+    ],
+    [
+      0.3104,
+      0.7681
+    ],
+    [
+      0.3179,
+      0.7754
+    ],
+    [
+      0.3281,
+      0.7834
+    ],
+    [
+      0.3541,
+      0.7976
+    ],
+    [
+      0.3705,
+      0.8051
+    ],
+    [
+      0.3788,
+      0.8114
+    ],
+    [
+      0.3904,
+      0.8194
+    ],
+    [
+      0.3992,
+      0.8236
+    ],
+    [
+      0.4277,
+      0.8399
+    ],
+    [
+      0.4661,
+      0.8627
+    ],
+    [
+      0.4842,
+      0.8686
+    ],
+    [
+      0.5056,
+      0.8794
+    ],
+    [
+      0.5322,
+      0.8885
+    ],
+    [
+      0.5694,
+      0.9015
+    ],
+    [
+      0.6112,
+      0.9223
+    ],
+    [
+      0.6331,
+      0.9308
+    ],
+    [
+      0.6482,
+      0.9341
+    ],
+    [
+      0.6671,
+      0.9375
+    ],
+    [
+      0.7368,
+      0.9595
+    ],
+    [
+      0.7588,
+      0.9662
+    ],
+    [
+      0.7748,
+      0.9723
+    ],
+    [
+      0.7921,
+      0.9766
+    ],
+    [
+      0.8245,
+      0.9823
+    ],
+    [
+      0.8526,
+      0.986
+    ],
+    [
+      0.8711,
+      0.9892
+    ],
+    [
+      0.8834,
+      0.9913
+    ],
+    [
+      0.9135,
+      0.9945
+    ],
+    [
+      0.9412,
+      0.9961
+    ],
+    [
+      0.9601,
+      0.9974
+    ],
+    [
+      0.9744,
+      0.999
+    ],
+    [
+      1.0,
+      1.0
+    ]
+  ],
+  "calibration_curve": [
+    [
+      0.0765,
+      0.0639
+    ],
+    [
+      0.1531,
+      0.1342
+    ],
+    [
+      0.2476,
+      0.2524
+    ],
+    [
+      0.3478,
+      0.3413
+    ],
+    [
+      0.4504,
+      0.4351
+    ],
+    [
+      0.5509,
+      0.5453
+    ],
+    [
+      0.6305,
+      0.6277
+    ],
+    [
+      0.7626,
+      0.784
+    ],
+    [
+      0.8429,
+      0.8414
+    ],
+    [
+      0.908,
+      0.8444
+    ]
+  ],
+  "feature_importance": [
+    {
+      "group": "Blood pressure",
+      "features": [
+        "ap_hi",
+        "ap_lo",
+        "pulse_pressure"
+      ],
+      "importance": 0.9244501048948333,
+      "std": 0.008873414872514767,
+      "direction": "raises risk"
+    },
+    {
+      "group": "Age",
+      "features": [
+        "age"
+      ],
+      "importance": 0.3042104115662875,
+      "std": 0.009722238469757963,
+      "direction": "raises risk"
+    },
+    {
+      "group": "Cholesterol",
+      "features": [
+        "chol_level"
+      ],
+      "importance": 0.21844260169403334,
+      "std": 0.007469405756867923,
+      "direction": "raises risk"
+    },
+    {
+      "group": "BMI",
+      "features": [
+        "bmi"
+      ],
+      "importance": 0.13353889279314696,
+      "std": 0.00862141247474937,
+      "direction": "raises risk"
+    },
+    {
+      "group": "Physical activity",
+      "features": [
+        "active"
+      ],
+      "importance": 0.07505661669421679,
+      "std": 0.0063998861097312645,
+      "direction": "lowers risk"
+    },
+    {
+      "group": "Sex",
+      "features": [
+        "male"
+      ],
+      "importance": 0.017070171692886323,
+      "std": 0.004841866755252131,
+      "direction": "lowers risk"
+    },
+    {
+      "group": "Glucose",
+      "features": [
+        "gluc_level"
+      ],
+      "importance": 0.005534838324195662,
+      "std": 0.0010302530834132894,
+      "direction": "little effect"
+    },
+    {
+      "group": "Smoking",
+      "features": [
+        "smoker"
+      ],
+      "importance": 0.0020713289024833033,
+      "std": 0.0014706336646265515,
+      "direction": "little effect"
+    },
+    {
+      "group": "Alcohol",
+      "features": [
+        "alcohol"
+      ],
+      "importance": 0.0004267884113157057,
+      "std": 0.0004072622454264778,
+      "direction": "little effect"
+    }
+  ],
+  "feature_importance_method": "Mean |SHAP value| (log-odds) on the test set, with user-facing inputs grouped; spread is across the 5 cross-validation models.",
+  "model_comparison": [
+    {
+      "model": "Random Forest",
+      "cv_roc_auc": 0.7993468066029876,
+      "cv_roc_auc_std": 0.0009588608212393417,
+      "cv_accuracy": 0.7340078134061205,
+      "cv_brier": 0.18132592629656732,
+      "seconds": 5.7
+    },
+    {
+      "model": "Hist Gradient Boosting (monotonic)",
+      "cv_roc_auc": 0.7980283837543227,
+      "cv_roc_auc_std": 0.0017697379915168783,
+      "cv_accuracy": 0.7330458752961878,
+      "cv_brier": 0.18192418189669657,
+      "seconds": 1.5
+    },
+    {
+      "model": "XGBoost (monotonic)",
+      "cv_roc_auc": 0.7977237465836431,
+      "cv_roc_auc_std": 0.0016430320496672662,
+      "cv_accuracy": 0.732015213095724,
+      "cv_brier": 0.18210378289222717,
+      "seconds": 1.3
+    },
+    {
+      "model": "Spline Logistic Regression",
+      "cv_roc_auc": 0.7939288477017945,
+      "cv_roc_auc_std": 0.0015559895177607347,
+      "cv_accuracy": 0.7284766843952248,
+      "cv_brier": 0.18475581855446643,
+      "seconds": 0.8
+    },
+    {
+      "model": "Logistic Regression",
+      "cv_roc_auc": 0.7902901525037802,
+      "cv_roc_auc_std": 0.002083559322659634,
+      "cv_accuracy": 0.7273258018752257,
+      "cv_brier": 0.18741294417249652,
+      "seconds": 1.0
+    }
+  ],
+  "input_mapping": {
+    "cholesterol_cuts_mg_dl": [
+      200,
+      240
+    ],
+    "glucose_cuts_mg_dl": [
+      100,
+      126
+    ],
+    "diastolic_from_systolic": {
+      "slope": 0.41494366798008075,
+      "intercept": 28.741831504591183
+    }
+  }
 }

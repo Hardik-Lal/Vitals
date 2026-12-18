@@ -1,33 +1,84 @@
-import { useState } from 'react'
-import Sidebar from './components/layout/Sidebar'
+import { Suspense, lazy, useEffect, useState } from 'react'
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
+import Sidebar, { NAV } from './components/layout/Sidebar'
 import Topbar from './components/layout/Topbar'
-import Dashboard from './pages/Dashboard'
-import Predict from './pages/Predict'
-import Reports from './pages/Reports'
-import Trends from './pages/Trends'
-import ModelMetrics from './pages/ModelMetrics'
+import { Skeleton } from './components/ui/Skeleton'
+import { latestEntry, useHistory } from './lib/history'
+
+// Each page is its own chunk; Chart.js only loads with the pages that draw charts.
+const PAGES = {
+  dashboard: lazy(() => import('./pages/Dashboard')),
+  predict: lazy(() => import('./pages/Predict')),
+  trends: lazy(() => import('./pages/Trends')),
+  model: lazy(() => import('./pages/ModelMetrics')),
+  history: lazy(() => import('./pages/History')),
+  reports: lazy(() => import('./pages/Reports')),
+}
+const IDS = NAV.flatMap(s => s.items).map(i => i.id)
+const fromHash = () => {
+  const id = window.location.hash.replace(/^#\/?/, '')
+  return IDS.includes(id) ? id : 'dashboard'
+}
+
+function PageSkeleton() {
+  return (
+    <div className="mx-auto max-w-6xl space-y-4">
+      <Skeleton className="h-7 w-56" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-28 rounded-2xl" />)}</div>
+      <Skeleton className="h-72 rounded-2xl" />
+    </div>
+  )
+}
 
 export default function App() {
-  const [page, setPage] = useState('dashboard')
-  const [predictionData, setPredictionData] = useState(null)
+  const [page, setPageState] = useState(fromHash)
+  const [prefill, setPrefill] = useState(null)
+  const [session, setSession] = useState(null) // latest result even if not saved to history
+  useHistory() // re-render when history changes so `latest` stays current
+  const saved = latestEntry()
+  const latest = session && (!saved || session.timestamp >= saved.timestamp) ? session : saved
+
+  useEffect(() => {
+    const onHash = () => { setPageState(fromHash()); window.scrollTo({ top: 0 }) }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  const navigate = id => {
+    if (id !== page) window.location.hash = `/${id}` // hashchange handler scrolls to top
+  }
+
+  const Page = PAGES[page]
+  const props = {
+    navigate,
+    latest,
+    prefill,
+    clearPrefill: () => setPrefill(null),
+    onResult: ({ input, result }) => setSession({ input, result, timestamp: new Date().toISOString() }),
+    loadIntoForm: input => { setPrefill({ ...input }); navigate('predict') },
+  }
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: '#f8fafc', fontFamily: 'DM Sans, sans-serif' }}>
-      <Sidebar page={page} setPage={setPage} />
-      <div style={{ marginLeft: 220, flex: 1, minHeight: '100vh' }}>
+    <MotionConfig reducedMotion="user">
+      <Sidebar page={page} setPage={navigate} />
+      <div className="min-h-screen pb-20 md:ml-[220px] md:pb-0">
         <Topbar page={page} />
-        {page === 'dashboard' && <Dashboard predictionData={predictionData} />}
-        {page === 'predict'   && <Predict setPredictionData={setPredictionData} />}
-        {page === 'reports'   && <Reports predictionData={predictionData} />}
-        {page === 'trends'    && <Trends />}
-        {page === 'model'     && <ModelMetrics />}
-        {page === 'history'   && <Trends />}
-        {!['dashboard','predict','reports','trends','model','history'].includes(page) && (
-          <div style={{ padding: '60px 24px', textAlign: 'center', color: 'rgba(15,23,42,0.3)', fontSize: 14 }}>
-            This section is coming soon.
-          </div>
-        )}
+        <main className="px-4 py-5 md:px-6">
+          <Suspense fallback={<PageSkeleton />}>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={page}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
+              >
+                <Page {...props} />
+              </motion.div>
+            </AnimatePresence>
+          </Suspense>
+        </main>
       </div>
-    </div>
+    </MotionConfig>
   )
 }

@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest
+xgboost  # only for comparing candidates in ml/train.py
+shap==0.54.1  # feature importance in ml/train.py

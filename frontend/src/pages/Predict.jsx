@@ -1,377 +1,349 @@
-import { useState } from 'react'
-import { usePrediction } from '../hooks/usePrediction'
+import { useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { AlertTriangle, ArrowDownRight, ChevronDown, CircleCheck, Eraser, HeartPulse, History, Info, Sparkles, UserRound } from 'lucide-react'
+import { Card, CardHeader, Empty, PageHeader } from '../components/ui/Card'
+import RiskGauge from '../components/ui/RiskGauge'
+import OriginMenu from '../components/ui/OriginMenu'
+import PillGroup from '../components/ui/PillGroup'
+import ProgressButton from '../components/ui/ProgressButton'
+import ToggleSquash from '../components/ui/ToggleSquash'
+import { Handoff, Skeleton } from '../components/ui/Skeleton'
+import { predictRisk } from '../lib/api'
+import { addEntry, latestEntry } from '../lib/history'
+import { MMOL, OPTIONS, pct, recommendations, tierOf } from '../lib/risk'
 
-// ── Form Field ─────────────────────────────────────────────────────────────────
-function Field({ label, children }) {
+const EMPTY = { age: '', gender: 1, bmi: '', blood_pressure: '', diastolic: '', cholesterol: '', glucose: '',
+  smoking_status: 0, physical_activity: 2, alcohol_intake: 0 }
+
+const EXAMPLES = [
+  { label: 'Healthy adult', icon: UserRound, values: { age: 34, gender: 0, bmi: 22.4, blood_pressure: 114, diastolic: 74, cholesterol: 172, glucose: 86, smoking_status: 0, physical_activity: 3, alcohol_intake: 0 } },
+  { label: 'Borderline', icon: UserRound, values: { age: 52, gender: 1, bmi: 28.1, blood_pressure: 134, diastolic: 86, cholesterol: 218, glucose: 104, smoking_status: 1, physical_activity: 1, alcohol_intake: 1 } },
+  { label: 'High risk', icon: UserRound, values: { age: 61, gender: 1, bmi: 33.5, blood_pressure: 162, diastolic: 98, cholesterol: 262, glucose: 138, smoking_status: 2, physical_activity: 0, alcohol_intake: 2 } },
+]
+
+// [min, max] in the units the backend expects (mg/dL for labs)
+const RANGES = { age: [18, 100], bmi: [12, 70], blood_pressure: [70, 250], diastolic: [40, 150], cholesterol: [80, 500], glucose: [40, 500] }
+const REQUIRED = ['age', 'bmi', 'blood_pressure']
+
+const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d
+
+function NumberField({ id, label, unit, value, onChange, error, placeholder, step = 'any', optional }) {
   return (
     <div>
-      <label style={{
-        display: 'block', fontSize: 11, fontWeight: 600,
-        textTransform: 'uppercase', letterSpacing: '0.06em',
-        color: 'rgba(15,23,42,0.4)', marginBottom: 5,
-      }}>
-        {label}
+      <label htmlFor={id} className="mb-1.5 flex items-baseline justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400">
+        <span>{label}</span>
+        {optional && <span className="font-normal normal-case tracking-normal text-slate-300">optional</span>}
       </label>
+      <div className={`flex items-center rounded-lg border bg-slate-50 transition focus-within:bg-teal-50/40 focus-within:ring-2 ${error ? 'border-rose-300 ring-rose-500/15' : 'border-slate-900/10 focus-within:border-teal-500/60 focus-within:ring-teal-500/15'}`}>
+        <input
+          id={id}
+          type="number"
+          inputMode="decimal"
+          step={step}
+          value={value}
+          placeholder={placeholder}
+          onChange={e => onChange(e.target.value)}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${id}-err` : undefined}
+          className="w-full min-w-0 bg-transparent px-3 py-2 text-[13px] text-slate-900 outline-none placeholder:text-slate-300"
+        />
+        {unit && <span className="pr-3 text-[11px] text-slate-400">{unit}</span>}
+      </div>
+      {error && <p id={`${id}-err`} className="mt-1 text-[11px] text-rose-600">{error}</p>}
+    </div>
+  )
+}
+
+function Choice({ label, children }) {
+  return (
+    <div>
+      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400">{label}</div>
       {children}
     </div>
   )
 }
 
-const inputStyle = {
-  width: '100%', padding: '9px 12px',
-  background: '#f8fafc', border: '1px solid rgba(15,23,42,0.1)',
-  borderRadius: 8, fontFamily: 'DM Sans, sans-serif',
-  fontSize: 13, color: '#0f172a', outline: 'none', transition: 'border-color 0.15s',
-}
-
-function Input({ id, type = 'number', placeholder, ...rest }) {
+function ResultSkeleton() {
   return (
-    <input
-      id={id} type={type} placeholder={placeholder} {...rest}
-      style={inputStyle}
-      onFocus={e => { e.target.style.borderColor = '#0fa88a'; e.target.style.background = '#e6f7f4' }}
-      onBlur={e => { e.target.style.borderColor = 'rgba(15,23,42,0.1)'; e.target.style.background = '#f8fafc' }}
-    />
+    <div className="flex flex-col items-center gap-4 p-6">
+      <Skeleton className="h-[120px] w-[230px] rounded-t-full" />
+      <Skeleton className="h-5 w-32" />
+      <Skeleton className="h-3 w-56" />
+      <div className="mt-2 w-full space-y-2">
+        {[0, 1, 2].map(i => <Skeleton key={i} className="h-9 w-full rounded-lg" />)}
+      </div>
+    </div>
   )
 }
 
-function Select({ id, options, defaultValue }) {
-  return (
-    <select
-      id={id} defaultValue={defaultValue}
-      style={inputStyle}
-      onFocus={e => { e.target.style.borderColor = '#0fa88a'; e.target.style.background = '#e6f7f4' }}
-      onBlur={e => { e.target.style.borderColor = 'rgba(15,23,42,0.1)'; e.target.style.background = '#f8fafc' }}
-    >
-      {options.map(([val, label]) => <option key={val} value={val}>{label}</option>)}
-    </select>
-  )
-}
-
-// ── Result Card ────────────────────────────────────────────────────────────────
-const riskConfig = {
-  'Low Risk':      { bg: '#f0fdf4', border: '#bbf7d0', text: '#065f46', bar: '#0fa88a', icon: '✅' },
-  'Moderate Risk': { bg: '#fffbeb', border: '#fde68a', text: '#92400e', bar: '#d97706', icon: '⚠️' },
-  'High Risk':     { bg: '#fff1f2', border: '#fecdd3', text: '#9f1239', bar: '#e11d48', icon: '🔴' },
-}
-
-function ResultCard({ result, inputData }) {
-  const pct = (result.probability * 100).toFixed(1)
-  const s = riskConfig[result.risk_level] || riskConfig['Low Risk']
-
-  // Behavioral recommendations
-  const recommendations = []
-
-  if (inputData.smoking_status === 2) {
-    recommendations.push({
-      type: 'smoking',
-      color: '#e11d48',
-      bg: '#fff1f2',
-      border: '#fecdd3',
-      text: 'Quitting smoking is one of the most impactful steps you can take for your health. Consider seeking support to reduce or eliminate tobacco use.'
-    })
-  } else if (inputData.smoking_status === 1) {
-    recommendations.push({
-      type: 'smoking',
-      color: '#d97706',
-      bg: '#fffbeb',
-      border: '#fde68a',
-      text: 'As a former smoker, maintaining your smoke-free lifestyle is crucial. Avoid relapse and continue prioritizing your respiratory health.'
-    })
-  }
-
-  if (inputData.physical_activity === 0) {
-    recommendations.push({
-      type: 'activity',
-      color: '#e11d48',
-      bg: '#fff1f2',
-      border: '#fecdd3',
-      text: 'A sedentary lifestyle significantly increases health risks. Start with light daily activities like walking or stretching.'
-    })
-  } else if (inputData.physical_activity === 1) {
-    recommendations.push({
-      type: 'activity',
-      color: '#d97706',
-      bg: '#fffbeb',
-      border: '#fde68a',
-      text: 'Your activity level is below optimal. Aim for at least 150 minutes of moderate exercise per week.'
-    })
-  } else if (inputData.physical_activity === 3) {
-    recommendations.push({
-      type: 'activity',
-      color: '#059669',
-      bg: '#f0fdf4',
-      border: '#bbf7d0',
-      text: 'Great job staying active! Continue your current exercise routine to maintain cardiovascular health.'
-    })
-  } else if (inputData.physical_activity === 4) {
-    recommendations.push({
-      type: 'activity',
-      color: '#059669',
-      bg: '#f0fdf4',
-      border: '#bbf7d0',
-      text: 'Excellent activity level! Your very active lifestyle is providing significant health benefits.'
-    })
-  }
-
-  if (inputData.alcohol_intake === 2) {
-    recommendations.push({
-      type: 'alcohol',
-      color: '#e11d48',
-      bg: '#fff1f2',
-      border: '#fecdd3',
-      text: 'High alcohol consumption poses serious health risks. Consider reducing intake or seeking professional support.'
-    })
-  } else if (inputData.alcohol_intake === 1) {
-    recommendations.push({
-      type: 'alcohol',
-      color: '#d97706',
-      bg: '#fffbeb',
-      border: '#fde68a',
-      text: 'Moderate alcohol intake may still impact health. Consider reducing consumption or maintaining within recommended limits.'
-    })
-  }
-
-  // General risk recommendation
-  const generalRec = result.risk_level === 'Low Risk'
-    ? 'Your overall risk profile is favorable. Continue with regular health checkups and balanced nutrition.'
-    : result.risk_level === 'Moderate Risk'
-    ? 'Some indicators suggest moderate risk. Consider consulting a healthcare professional for a detailed assessment.'
-    : 'Multiple indicators suggest elevated risk. Please consult a healthcare professional promptly for comprehensive evaluation.'
+function ResultView({ input, result }) {
+  const t = tierOf(result.risk_level)
+  const recs = recommendations(input)
+  const maxDrop = Math.max(0.01, ...result.factors.map(f => -f.delta))
+  const lifestyleOnly = (input.smoking_status === 2 || input.alcohol_intake > 0)
 
   return (
-    <div style={{
-      marginTop: 14, padding: '14px 16px', borderRadius: 12,
-      background: s.bg, border: `1px solid ${s.border}`,
-      animation: 'fadeSlide 0.4s ease',
-    }}>
-      <style>{`@keyframes fadeSlide { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }`}</style>
-
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 8 }}>
-        <div>
-          <div style={{ fontSize: 26, fontWeight: 700, fontFamily: 'DM Mono, monospace', letterSpacing: '-0.5px', color: s.text }}>
-            {pct}%
-          </div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: s.text, marginTop: 2 }}>{result.risk_level}</div>
+    <div className="p-5">
+      <div className="flex flex-col items-center text-center">
+        <RiskGauge value={result.probability} color={t.color} width={230} />
+        <div className="mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold" style={{ background: t.soft, color: t.ink }}>
+          <HeartPulse size={14} /> {result.risk_level}
         </div>
-        <span style={{ fontSize: 28 }}>{s.icon}</span>
+        <p className="mt-2 max-w-xs text-[12px] leading-relaxed text-slate-500">
+          Estimated probability of cardiovascular disease.
+          {result.tier_observed_rate != null && <> In testing, <b className="text-slate-700">{pct(result.tier_observed_rate, 0)}</b> of patients in this tier had it.</>}
+        </p>
+        {result.inputs_used?.diastolic_estimated && (
+          <p className="mt-1 text-[11px] text-slate-400">Diastolic BP estimated as {result.inputs_used.diastolic} mmHg.</p>
+        )}
       </div>
 
-      {/* Bar */}
-      <div style={{ height: 6, borderRadius: 3, background: 'rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-        <div style={{
-          height: '100%', borderRadius: 3, background: s.bar,
-          width: pct + '%', transition: 'width 0.8s cubic-bezier(0.22,1,0.36,1)',
-        }} />
-      </div>
-
-      {/* Behavioral recommendations */}
-      {recommendations.length > 0 && (
-        <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {recommendations.map((rec, i) => (
-            <div key={i} style={{
-              padding: '8px 10px', borderRadius: 8,
-              background: rec.bg, border: `1px solid ${rec.border}`,
-              fontSize: 11, lineHeight: 1.5, color: rec.color,
-            }}>
-              {rec.text}
-            </div>
-          ))}
+      {result.factors.length > 0 && (
+        <div className="mt-5">
+          <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400">
+            <ArrowDownRight size={13} /> What would lower your risk
+          </h3>
+          <ul className="space-y-1.5">
+            {result.factors.map((f, i) => (
+              <motion.li
+                key={f.factor}
+                initial={{ opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.15 + i * 0.05 }}
+                className="rounded-lg bg-slate-50 px-3 py-2"
+              >
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="text-slate-700">{f.label}</span>
+                  <span className="font-mono font-medium text-teal-700">
+                    {f.delta < -0.0005 ? `−${(-f.delta * 100).toFixed(1)} pts` : 'no change'}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-slate-200">
+                  <motion.div
+                    className="h-full rounded-full bg-teal-500"
+                    initial={{ width: 0 }}
+                    animate={{ width: `${(-f.delta / maxDrop) * 100}%` }}
+                    transition={{ delay: 0.25 + i * 0.05, type: 'spring', stiffness: 80, damping: 16 }}
+                  />
+                </div>
+              </motion.li>
+            ))}
+          </ul>
+          {lifestyleOnly && (
+            <p className="mt-2 flex gap-1.5 text-[11px] leading-relaxed text-slate-400">
+              <Info size={12} className="mt-0.5 shrink-0" />
+              Smoking and alcohol were self-reported in the training data and show little independent effect in this model. That is a data limitation, not evidence they are harmless.
+            </p>
+          )}
         </div>
       )}
 
-      {/* General recommendation */}
-      <div style={{ marginTop: 10, fontSize: 12, lineHeight: 1.6, color: s.text, opacity: 0.85 }}>
-        {generalRec}
-      </div>
-    </div>
-  )
-}
-
-function ErrorCard({ message }) {
-  return (
-    <div style={{
-      marginTop: 14, padding: '14px 16px', borderRadius: 12,
-      background: '#f8fafc', border: '1px dashed rgba(15,23,42,0.2)',
-    }}>
-      <div style={{ fontSize: 13, color: '#94a3b8' }}>🔌 {message}</div>
-    </div>
-  )
-}
-
-// ── How It Works ───────────────────────────────────────────────────────────────
-function HowItWorks() {
-  const steps = [
-    { emoji: '🧬', title: 'Feature Engineering', color: '#0fa88a', bg: '#e6f7f4', desc: '22 derived features from 9 raw inputs using clinical domain knowledge' },
-    { emoji: '⚡', title: 'Ensemble Prediction',  color: '#2563eb', bg: '#eff6ff', desc: 'XGBoost + RF + GBM + LogReg voted with calibrated probabilities' },
-    { emoji: '🎯', title: 'Risk Stratification',  color: '#7c3aed', bg: '#f5f3ff', desc: 'Threshold-tuned for clinical sensitivity across 3 risk tiers' },
-  ]
-  return (
-    <div style={card}>
-      <div style={cardHeader}>
-        <div style={cardTitle}>How It Works</div>
-      </div>
-      <div style={{ padding: '16px 18px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10 }}>
-          {steps.map(s => (
-            <div key={s.title} style={{ padding: '12px', background: s.bg, borderRadius: 10, textAlign: 'center' }}>
-              <div style={{ fontSize: 20, marginBottom: 6 }}>{s.emoji}</div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: s.color, marginBottom: 3 }}>{s.title}</div>
-              <div style={{ fontSize: 11, color: 'rgba(15,23,42,0.6)', lineHeight: 1.5 }}>{s.desc}</div>
+      <div className="mt-5 space-y-1.5">
+        {recs.map(([kind, text]) => {
+          const s = { danger: ['bg-rose-50 text-rose-800', AlertTriangle], warn: ['bg-amber-50 text-amber-800', Info], good: ['bg-teal-50 text-teal-800', CircleCheck] }[kind]
+          const Icon = s[1]
+          return (
+            <div key={text} className={`flex gap-2 rounded-lg px-3 py-2 text-[12px] leading-relaxed ${s[0]}`}>
+              <Icon size={14} className="mt-0.5 shrink-0" /> {text}
             </div>
-          ))}
-        </div>
-        <div style={{
-          marginTop: 12, padding: '10px 12px', background: '#f8fafc',
-          borderRadius: 8, border: '1px solid rgba(15,23,42,0.08)',
-          fontSize: 11, color: 'rgba(15,23,42,0.4)', lineHeight: 1.5,
-        }}>
-          ⚠ This AI assessment is for educational/research purposes only and does not constitute medical advice.
-          Always consult a qualified healthcare professional for diagnosis and treatment.
-        </div>
+          )
+        })}
       </div>
     </div>
   )
 }
 
-// ── Main Predict Page ──────────────────────────────────────────────────────────
-export default function Predict({ setPredictionData }) {
-  const { result, loading, error, predict } = usePrediction()
-  const [inputData, setInputData] = useState(null)
+export default function Predict({ prefill, clearPrefill, onResult }) {
+  const [form, setForm] = useState(EMPTY)
+  const [mmol, setMmol] = useState(false)
+  const [save, setSave] = useState(true)
+  const [errors, setErrors] = useState({})
+  const [apiError, setApiError] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [outcome, setOutcome] = useState(null) // { input, result }
+  const [waking, setWaking] = useState(false)
+  const [bmiCalc, setBmiCalc] = useState(false)
+  const [hw, setHw] = useState({ height: '', weight: '' })
 
-  function getVal(id) { return document.getElementById(id)?.value }
+  const fill = values => {
+    setErrors({})
+    setForm(f => ({ ...f, ...Object.fromEntries(Object.entries(values).map(([k, v]) => {
+      if (mmol && MMOL[k] && v !== '' && v != null) return [k, round(v / MMOL[k], 1)]
+      return [k, v ?? '']
+    })) }))
+  }
 
-  function handlePredict() {
-    const age = +getVal('f-age'), bmi = +getVal('f-bmi'), bp = +getVal('f-bp')
-    if (!age || !bmi || !bp) { alert('Please fill in Age, BMI, and Blood Pressure.'); return }
+  useEffect(() => { if (prefill) { fill(prefill); clearPrefill?.() } }, [prefill]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    const data = {
-      age, bmi,
-      gender: +getVal('f-gender'),
-      blood_pressure: bp,
-      cholesterol: +getVal('f-chol') || 200,
-      glucose: +getVal('f-gluc') || 100,
-      smoking_status: +getVal('f-smoke'),
-      physical_activity: +getVal('f-act'),
-      alcohol_intake: +getVal('f-alc'),
-    }
+  const set = key => v => { setForm(f => ({ ...f, [key]: v })); setErrors(e => ({ ...e, [key]: undefined })) }
 
-    setInputData(data)
-
-    predict(data, (result) => {
-      // Pass prediction data to Dashboard
-      setPredictionData({ ...data, ...result })
-
-      // Save to localStorage for history & trend tracking
-      try {
-        const history = JSON.parse(localStorage.getItem('vitals_history') || '[]')
-        history.push({
-          id: Date.now(),
-          timestamp: new Date().toISOString(),
-          input: data,
-          result: result,
-        })
-        // Keep last 50 entries
-        if (history.length > 50) history.splice(0, history.length - 50)
-        localStorage.setItem('vitals_history', JSON.stringify(history))
-      } catch (e) {
-        console.error('Failed to save prediction history:', e)
+  function toggleUnits(on) {
+    setMmol(on)
+    setForm(f => {
+      const next = { ...f }
+      for (const k of ['cholesterol', 'glucose']) {
+        if (f[k] === '') continue
+        next[k] = on ? round(f[k] / MMOL[k], 1) : Math.round(f[k] * MMOL[k])
       }
+      return next
     })
   }
 
+  const examples = useMemo(() => {
+    const last = latestEntry()
+    return [
+      ...EXAMPLES.map(e => ({ ...e, onSelect: () => fill(e.values) })),
+      ...(last ? [{ label: 'Last assessment', icon: History, onSelect: () => fill(last.input) }] : []),
+      { label: 'Clear form', icon: Eraser, onSelect: () => { setForm(EMPTY); setErrors({}) } },
+    ]
+  }, [mmol]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function buildPayload() {
+    const errs = {}
+    const out = {}
+    for (const [k, v] of Object.entries(form)) {
+      if (typeof v === 'number' && !RANGES[k]) { out[k] = v; continue }
+      if (v === '' || v == null) {
+        if (REQUIRED.includes(k)) errs[k] = 'Required'
+        else out[k] = null
+        continue
+      }
+      let n = Number(v)
+      if (mmol && MMOL[k]) n = Math.round(n * MMOL[k])
+      const [lo, hi] = RANGES[k]
+      if (!Number.isFinite(n) || n < lo || n > hi) {
+        errs[k] = mmol && MMOL[k] ? `Between ${round(lo / MMOL[k], 1)} and ${round(hi / MMOL[k], 1)}` : `Between ${lo} and ${hi}`
+      }
+      out[k] = n
+    }
+    if (!errs.diastolic && out.diastolic != null && out.blood_pressure && out.diastolic >= out.blood_pressure) {
+      errs.diastolic = 'Must be below systolic'
+    }
+    return [out, errs]
+  }
+
+  async function analyze() {
+    const [payload, errs] = buildPayload()
+    setErrors(errs)
+    setApiError(null)
+    if (Object.keys(errs).length) return false
+    setLoading(true)
+    try {
+      const result = await predictRisk(payload, { onWaking: () => setWaking(true) })
+      const input = payload // keep blanks as null so reports don't present defaults as measurements
+      setOutcome({ input, result, at: new Date() })
+      if (save) addEntry(input, result)
+      onResult?.({ input, result })
+      return true
+    } catch (e) {
+      setApiError(e.message)
+      if (e.fields) setErrors(e.fields)
+      return false
+    } finally {
+      setLoading(false)
+      setWaking(false)
+    }
+  }
+
+  const labUnit = mmol ? 'mmol/L' : 'mg/dL'
+
+  function setHW(key) {
+    return v => {
+      const next = { ...hw, [key]: v }
+      setHw(next)
+      const h = Number(next.height) / 100, w = Number(next.weight)
+      if (h >= 1.2 && h <= 2.3 && w >= 30 && w <= 300) set('bmi')(round(w / (h * h), 1))
+    }
+  }
+
   return (
-    <div style={{ padding: '22px 24px 40px', maxWidth: 820 }}>
-      <div style={{ marginBottom: 20 }}>
-        <div style={{ fontSize: 20, fontWeight: 600, color: '#0f172a', marginBottom: 4 }}>AI Risk Assessment</div>
-        <div style={{ fontSize: 13, color: 'rgba(15,23,42,0.4)' }}>
-          Enter patient vitals — our ensemble model analyzes risk in real-time
-        </div>
+    <div className="mx-auto max-w-6xl">
+      <PageHeader
+        title="AI Risk Assessment"
+        sub="Estimates cardiovascular disease risk from vitals and lifestyle"
+        right={
+          <OriginMenu
+            label="Load example patient"
+            items={examples}
+            trigger={props => (
+              <button {...props} type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] font-medium text-slate-600 hover:bg-slate-50">
+                <Sparkles size={13} /> Load example <ChevronDown size={13} />
+              </button>
+            )}
+          />
+        }
+      />
+
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <Card>
+          <CardHeader title="Patient information" sub="Physiological & lifestyle indicators" />
+          <form className="space-y-5 px-5 py-4" onSubmit={e => e.preventDefault()} noValidate>
+            <div className="grid grid-cols-2 gap-3">
+              <NumberField id="f-age" label="Age" unit="yrs" value={form.age} onChange={set('age')} error={errors.age} placeholder="45" step="1" />
+              <Choice label="Sex">
+                <PillGroup full label="Sex" options={OPTIONS.gender} value={form.gender} onChange={set('gender')} />
+              </Choice>
+              <NumberField id="f-bmi" label="BMI" unit="kg/m²" value={form.bmi} onChange={set('bmi')} error={errors.bmi} placeholder="24.5" />
+              <div className="flex items-end pb-1.5">
+                <div className="w-full"><ToggleSquash checked={bmiCalc} onChange={setBmiCalc} label="Calculate BMI" hint="From height & weight" /></div>
+              </div>
+              <AnimatePresence initial={false}>
+                {bmiCalc && (
+                  <motion.div
+                    key="hw"
+                    className="col-span-2 grid grid-cols-2 gap-3 overflow-hidden"
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ type: 'spring', stiffness: 400, damping: 36, opacity: { duration: 0.15 } }}
+                  >
+                    <NumberField id="f-height" label="Height" unit="cm" value={hw.height} onChange={setHW('height')} placeholder="170" step="1" />
+                    <NumberField id="f-weight" label="Weight" unit="kg" value={hw.weight} onChange={setHW('weight')} placeholder="70" />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <NumberField id="f-sys" label="Systolic BP" unit="mmHg" value={form.blood_pressure} onChange={set('blood_pressure')} error={errors.blood_pressure} placeholder="120" step="1" />
+              <NumberField id="f-dia" label="Diastolic BP" unit="mmHg" value={form.diastolic} onChange={set('diastolic')} error={errors.diastolic} placeholder="80" step="1" optional />
+              <NumberField id="f-chol" label="Total cholesterol" unit={labUnit} value={form.cholesterol} onChange={set('cholesterol')} error={errors.cholesterol} placeholder={mmol ? '4.7' : '180'} optional />
+              <NumberField id="f-gluc" label="Fasting glucose" unit={labUnit} value={form.glucose} onChange={set('glucose')} error={errors.glucose} placeholder={mmol ? '5.0' : '90'} optional />
+            </div>
+
+            <div className="space-y-3">
+              <Choice label="Smoking">
+                <PillGroup full label="Smoking" options={OPTIONS.smoking_status} value={form.smoking_status} onChange={set('smoking_status')} />
+              </Choice>
+              <Choice label="Physical activity">
+                <div className="overflow-x-auto"><PillGroup full label="Physical activity" options={OPTIONS.physical_activity} value={form.physical_activity} onChange={set('physical_activity')} /></div>
+              </Choice>
+              <Choice label="Alcohol">
+                <PillGroup full label="Alcohol" options={OPTIONS.alcohol_intake} value={form.alcohol_intake} onChange={set('alcohol_intake')} />
+              </Choice>
+            </div>
+
+            <div className="space-y-3 rounded-xl bg-slate-50 p-3.5">
+              <ToggleSquash checked={mmol} onChange={toggleUnits} label="Lab values in mmol/L" hint="Converts cholesterol and glucose" />
+              <ToggleSquash checked={save} onChange={setSave} label="Save to history" hint="Stored only in this browser" />
+            </div>
+
+            <ProgressButton onClick={analyze} loadingLabel={waking ? 'Waking up the server…' : 'Analyzing…'} className="w-full py-3 text-[13px]">Analyze health risk</ProgressButton>
+            {waking && <p role="status" className="text-center text-[11px] text-slate-400">The free server sleeps when idle, so the first request can take up to a minute.</p>}
+            {apiError && <p role="alert" className="text-center text-[12px] text-rose-600">{apiError}</p>}
+          </form>
+        </Card>
+
+        <Card className="lg:sticky lg:top-[72px]">
+          <CardHeader title="Result" sub={outcome ? outcome.at.toLocaleString() : 'Fill in the form and analyze'} />
+          <Handoff loading={loading} skeleton={<ResultSkeleton />}>
+            {outcome
+              ? <ResultView key={outcome.at.getTime()} input={outcome.input} result={outcome.result} />
+              : <Empty icon={HeartPulse} title="No assessment yet">Age, BMI and systolic blood pressure are required. Lab values improve accuracy.</Empty>}
+          </Handoff>
+        </Card>
       </div>
 
-      {/* Form Card */}
-      <div style={{ ...card, marginBottom: 14 }}>
-        <div style={{ ...cardHeader, alignItems: 'center' }}>
-          <div>
-            <div style={cardTitle}>Patient Information</div>
-            <div style={cardSub}>Physiological &amp; lifestyle indicators</div>
-          </div>
-          <div style={{
-            display: 'flex', alignItems: 'center', gap: 6,
-            background: '#e6f7f4', color: '#0fa88a',
-            fontSize: 12, fontWeight: 500, padding: '5px 12px', borderRadius: 20,
-          }}>
-            <span style={{ width: 6, height: 6, background: '#0fa88a', borderRadius: '50%' }} />
-            Flask API
-          </div>
-        </div>
-
-        <div style={{ padding: '16px 18px' }}>
-          <SectionLabel>Physiological Indicators</SectionLabel>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
-            <Field label="Age (years)">        <Input id="f-age"   placeholder="e.g. 45" /></Field>
-            <Field label="Gender">             <Select id="f-gender" options={[['1','Male'],['0','Female']]} defaultValue="1" /></Field>
-            <Field label="BMI (kg/m²)">        <Input id="f-bmi"   placeholder="e.g. 27.5" step="0.1" /></Field>
-            <Field label="Blood Pressure (mmHg)"><Input id="f-bp"  placeholder="e.g. 125" /></Field>
-            <Field label="Cholesterol (mg/dL)"><Input id="f-chol"  placeholder="e.g. 200" /></Field>
-            <Field label="Glucose (mg/dL)">    <Input id="f-gluc"  placeholder="e.g. 100" /></Field>
-          </div>
-
-          <SectionLabel>Lifestyle &amp; Behavioral</SectionLabel>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 16 }}>
-            <Field label="Smoking Status">
-              <Select id="f-smoke" defaultValue="0" options={[['0','Non-Smoker'],['1','Former Smoker'],['2','Current Smoker']]} />
-            </Field>
-            <Field label="Physical Activity">
-              <Select id="f-act" defaultValue="2" options={[['0','Sedentary'],['1','Low'],['2','Moderate'],['3','Active'],['4','Very Active']]} />
-            </Field>
-            <Field label="Alcohol Intake">
-              <Select id="f-alc" defaultValue="0" options={[['0','None'],['1','Moderate'],['2','High']]} />
-            </Field>
-          </div>
-
-          <button
-            onClick={handlePredict}
-            disabled={loading}
-            style={{
-              width: '100%', padding: '11px',
-              background: loading ? 'rgba(15,168,138,0.6)' : 'linear-gradient(135deg,#0fa88a,#0e9e84)',
-              color: 'white', fontFamily: 'DM Sans, sans-serif',
-              fontSize: 13, fontWeight: 600,
-              border: 'none', borderRadius: 10, cursor: loading ? 'not-allowed' : 'pointer',
-              letterSpacing: '0.2px', transition: 'opacity 0.2s',
-            }}
-          >
-            {loading ? 'Analyzing...' : 'Analyze Health Risk'}
-          </button>
-
-          {result && !error && <ResultCard result={result} inputData={inputData} />}
-          {error && <ErrorCard message={error} />}
-        </div>
-      </div>
-
-      <HowItWorks />
+      <p className="mt-4 text-center text-[11px] text-slate-400">
+        For educational and research purposes only. This is not medical advice; consult a qualified clinician for diagnosis.
+      </p>
     </div>
   )
 }
-
-function SectionLabel({ children }) {
-  return (
-    <div style={{
-      fontSize: 11, fontWeight: 600, textTransform: 'uppercase',
-      letterSpacing: '0.06em', color: 'rgba(15,23,42,0.35)', marginBottom: 10,
-    }}>
-      {children}
-    </div>
-  )
-}
-
-const card = {
-  background: '#ffffff', borderRadius: 14, border: '1px solid rgba(15,23,42,0.08)',
-}
-const cardHeader = {
-  padding: '16px 18px 12px', borderBottom: '1px solid rgba(15,23,42,0.04)',
-  display: 'flex', justifyContent: 'space-between',
-}
-const cardTitle = { fontSize: 14, fontWeight: 600, color: '#0f172a' }
-const cardSub   = { fontSize: 12, color: 'rgba(15,23,42,0.4)', marginTop: 1 }

@@ -1,481 +1,248 @@
-import { useEffect, useRef } from 'react'
-import { Chart, registerables } from 'chart.js'
-import { Database, Target, Layers, Cpu, BarChart3, Microscope } from 'lucide-react'
-Chart.register(...registerables)
+import { Line } from 'react-chartjs-2'
+import { motion } from 'framer-motion'
+import { BarChart3, Crosshair, Gauge, Layers, Microscope, Target } from 'lucide-react'
+import { grid, pctTick } from '../lib/charts'
+import { Card, CardHeader, PageHeader } from '../components/ui/Card'
+import TiltCard from '../components/ui/TiltCard'
+import { Handoff, Skeleton } from '../components/ui/Skeleton'
+import { useMetadata } from '../lib/useMetadata'
+import { pct } from '../lib/risk'
 
-// ── Real model metadata from model_metadata.json ─────────────────────────────
-const MODEL_META = {
-  model_type: 'VotingClassifier (XGBoost + RF + GB + LR)',
-  threshold: 0.43,
-  accuracy: 0.8348,
-  roc_auc: 0.9160,
-  f1: 0.8422,
-  precision: 0.8262,
-  recall: 0.8589,
-  cv_roc_auc_mean: 0.9165,
-  cv_roc_auc_std: 0.0009,
-  cv_accuracy_mean: 0.8374,
-  datasets: ['Heart Disease UCI', 'PIMA Diabetes', 'Stroke', 'NHANES', 'Cardiovascular'],
-  features: {
-    raw: ['age', 'gender', 'bmi', 'blood_pressure', 'cholesterol', 'glucose', 'smoking_status', 'physical_activity', 'alcohol_intake'],
-    derived: ['age_group', 'bmi_category', 'bp_category', 'glucose_category', 'pulse_pressure', 'metabolic_risk', 'bmi_glucose_interaction', 'age_bp_interaction'],
-    behavioral: ['smoking_bp_risk', 'smoking_glucose_risk', 'activity_bmi_risk', 'activity_glucose_risk', 'alcohol_liver_risk'],
-  }
+const block = h => <Skeleton className="w-full rounded-xl" style={{ height: h }} />
+
+function Metric({ icon: Icon, label, value, desc, color, loading }) {
+  return (
+    <TiltCard className="p-4">
+      <div className="mb-3 flex items-center gap-2.5">
+        <div className="grid h-8 w-8 place-items-center rounded-[9px]" style={{ background: color }}><Icon size={15} color="white" /></div>
+        <div>
+          <div className="text-[13px] font-semibold text-slate-900">{label}</div>
+          <div className="text-[10px] text-slate-400">{desc}</div>
+        </div>
+      </div>
+      <Handoff loading={loading} skeleton={<><Skeleton className="mb-2.5 h-7 w-24" /><Skeleton className="h-1.5 w-full" /></>}>
+        <div className="font-mono text-[26px] font-semibold tracking-tight text-slate-900">{value == null ? '—' : pct(value)}</div>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+          <div className="h-full rounded-full transition-[width] duration-1000" style={{ width: `${(value ?? 0) * 100}%`, background: color }} />
+        </div>
+      </Handoff>
+    </TiltCard>
+  )
 }
 
-// ── Metric Card ──────────────────────────────────────────────────────────────
-function MetricCard({ label, value, description, color, icon: Icon }) {
-  const pct = Math.round(value * 100)
+function Confusion({ cm }) {
+  const total = cm.tn + cm.fp + cm.fn + cm.tp
+  const cell = (label, v, good) => (
+    <div className={`rounded-xl border p-3 text-center ${good ? 'border-teal-200 bg-teal-50 text-teal-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>
+      <div className="font-mono text-[22px] font-semibold">{v.toLocaleString()}</div>
+      <div className="mt-0.5 text-[10px] text-slate-500">{label} · {pct(v / total)}</div>
+    </div>
+  )
   return (
-    <div style={{
-      background: '#ffffff', borderRadius: 14, border: '1px solid rgba(15,23,42,0.08)',
-      padding: '18px', transition: 'box-shadow 0.2s', cursor: 'default',
-    }}
-      onMouseEnter={e => e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'}
-      onMouseLeave={e => e.currentTarget.style.boxShadow = 'none'}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-        <div style={{
-          width: 34, height: 34, borderRadius: 9, background: color,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
-          <Icon size={15} color="white" strokeWidth={2} />
-        </div>
-        <div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>{label}</div>
-          <div style={{ fontSize: 10, color: 'rgba(15,23,42,0.4)' }}>{description}</div>
-        </div>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 10 }}>
-        <span style={{ fontSize: 28, fontWeight: 700, fontFamily: 'DM Mono, monospace', color: '#0f172a', letterSpacing: '-1px' }}>
-          {(value * 100).toFixed(1)}%
-        </span>
-      </div>
-      <div style={{ height: 6, background: 'rgba(15,23,42,0.05)', borderRadius: 3, overflow: 'hidden' }}>
-        <div style={{
-          height: '100%', borderRadius: 3, background: color,
-          width: `${pct}%`, transition: 'width 1.2s cubic-bezier(0.22,1,0.36,1)',
-        }} />
-      </div>
+    <div className="grid grid-cols-[auto_1fr_1fr] items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-400">
+      <span /><span className="text-center">Predicted no</span><span className="text-center">Predicted yes</span>
+      <span className="pr-1">Actual no</span>{cell('True negative', cm.tn, true)}{cell('False positive', cm.fp, false)}
+      <span className="pr-1">Actual yes</span>{cell('False negative', cm.fn, false)}{cell('True positive', cm.tp, true)}
     </div>
   )
 }
 
-// ── Confusion Matrix Visual ──────────────────────────────────────────────────
-function ConfusionMatrix() {
-  // Estimated from precision=0.826, recall=0.859 on a balanced test set
-  // TP = recall * positives, FP = TP/precision - TP, etc.
-  const tp = 859, fn = 141, fp = 181, tn = 819
-  const total = tp + tn + fp + fn
+const DIRECTION = {
+  'raises risk': 'bg-rose-50 text-rose-700',
+  'lowers risk': 'bg-teal-50 text-teal-700',
+  'little effect': 'bg-slate-100 text-slate-500',
+}
 
-  const cells = [
-    { label: 'True Negative', value: tn, pct: (tn/total*100).toFixed(1), bg: '#f0fdf4', color: '#059669', border: '#bbf7d0' },
-    { label: 'False Positive', value: fp, pct: (fp/total*100).toFixed(1), bg: '#fff1f2', color: '#e11d48', border: '#fecdd3' },
-    { label: 'False Negative', value: fn, pct: (fn/total*100).toFixed(1), bg: '#fffbeb', color: '#d97706', border: '#fde68a' },
-    { label: 'True Positive', value: tp, pct: (tp/total*100).toFixed(1), bg: '#f0fdf4', color: '#059669', border: '#bbf7d0' },
-  ]
+function directionText(row) {
+  if (row.group === 'Sex') return row.direction === 'lowers risk' ? 'lower for men' : row.direction === 'raises risk' ? 'higher for men' : 'little effect'
+  if (row.group === 'Physical activity' && row.direction === 'lowers risk') return 'active lowers risk'
+  return row.direction
+}
 
+/** Horizontal bars with a whisker for the spread across the 5 cross-validation models. */
+function Importance({ rows }) {
+  const max = Math.max(...rows.map(r => r.importance + r.std))
   return (
     <div>
-      <div style={{ display: 'flex', marginBottom: 6, paddingLeft: 80 }}>
-        <div style={{ flex: 1, textAlign: 'center', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'rgba(15,23,42,0.35)' }}>
-          Predicted Negative
-        </div>
-        <div style={{ flex: 1, textAlign: 'center', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'rgba(15,23,42,0.35)' }}>
-          Predicted Positive
-        </div>
-      </div>
-      <div style={{ display: 'flex' }}>
-        <div style={{ width: 80, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
-          <div style={{ height: 90, display: 'flex', alignItems: 'center', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'rgba(15,23,42,0.35)' }}>
-            Actual Neg.
-          </div>
-          <div style={{ height: 90, display: 'flex', alignItems: 'center', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'rgba(15,23,42,0.35)' }}>
-            Actual Pos.
-          </div>
-        </div>
-        <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          {cells.map((c, i) => (
-            <div key={i} style={{
-              padding: '14px', borderRadius: 10,
-              background: c.bg, border: `1px solid ${c.border}`,
-              textAlign: 'center', height: 90,
-              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-            }}>
-              <div style={{ fontSize: 22, fontWeight: 700, fontFamily: 'DM Mono, monospace', color: c.color }}>
-                {c.value}
-              </div>
-              <div style={{ fontSize: 10, color: 'rgba(15,23,42,0.45)', marginTop: 4 }}>
-                {c.label} ({c.pct}%)
-              </div>
+      <ul className="space-y-2.5">
+        {rows.map((r, i) => (
+          <li key={r.group} className="grid grid-cols-[110px_minmax(0,1fr)_auto] items-center gap-3 text-[12px]">
+            <span className="truncate text-slate-600">{r.group}</span>
+            <div className="relative h-3 rounded-full bg-slate-100">
+              <motion.div
+                className="absolute inset-y-0 left-0 rounded-full bg-teal-500"
+                initial={{ width: 0 }}
+                animate={{ width: `${(r.importance / max) * 100}%` }}
+                transition={{ delay: i * 0.04, type: 'spring', stiffness: 90, damping: 18 }}
+              />
+              {r.std > 0 && (
+                <span
+                  aria-hidden
+                  className="absolute top-1/2 h-2 -translate-y-1/2 border-x-2 border-slate-700/60"
+                  style={{ left: `${((r.importance - r.std) / max) * 100}%`, width: `${((2 * r.std) / max) * 100}%` }}
+                />
+              )}
             </div>
-          ))}
-        </div>
-      </div>
+            <span className="flex items-center gap-2">
+              <span className="w-[112px] whitespace-nowrap text-right font-mono text-slate-700">{r.importance.toFixed(3)}<span className="text-slate-400"> ±{r.std.toFixed(3)}</span></span>
+              <span className={`hidden w-[104px] rounded-md px-1.5 py-0.5 text-center text-[10px] font-medium sm:inline-block ${DIRECTION[r.direction]}`}>{directionText(r)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-4 text-[11px] leading-relaxed text-slate-400">
+        Values are the average size of each input's push on the model's score (log-odds), from exact TreeSHAP on 4,000 test patients.
+        Blood pressure combines systolic, diastolic and pulse pressure, which are strongly correlated. Whiskers show the
+        spread across the 5 cross-validation models; narrow whiskers mean the ranking is stable.
+      </p>
     </div>
   )
 }
 
-// ── ROC Curve Chart ──────────────────────────────────────────────────────────
-function ROCChart() {
-  const ref = useRef(null)
-  const chartRef = useRef(null)
+const xy = pts => pts.map(([x, y]) => ({ x, y }))
+const linear = { type: 'linear', min: 0, max: 1, grid, ticks: { callback: pctTick } }
 
-  useEffect(() => {
-    if (chartRef.current) chartRef.current.destroy()
-
-    // Simulated ROC curve points for AUC ≈ 0.916
-    const rocPoints = [
-      [0, 0], [0.01, 0.15], [0.02, 0.30], [0.04, 0.45], [0.06, 0.55],
-      [0.08, 0.62], [0.10, 0.68], [0.12, 0.72], [0.15, 0.76], [0.18, 0.80],
-      [0.22, 0.83], [0.26, 0.86], [0.30, 0.88], [0.35, 0.90], [0.40, 0.92],
-      [0.50, 0.94], [0.60, 0.96], [0.70, 0.97], [0.80, 0.98], [0.90, 0.99],
-      [1.0, 1.0]
-    ]
-
-    chartRef.current = new Chart(ref.current, {
-      type: 'line',
-      data: {
-        labels: rocPoints.map(p => p[0]),
-        datasets: [
-          {
-            label: 'ROC Curve',
-            data: rocPoints.map(p => p[1]),
-            borderColor: '#2563eb',
-            backgroundColor: 'rgba(37,99,235,0.08)',
-            borderWidth: 2.5,
-            pointRadius: 0,
-            fill: true,
-            tension: 0.4,
-          },
-          {
-            label: 'Random',
-            data: rocPoints.map(p => p[0]),
-            borderColor: 'rgba(15,23,42,0.15)',
-            borderWidth: 1,
-            borderDash: [5, 5],
-            pointRadius: 0,
-            fill: false,
-          },
-        ],
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        plugins: {
-          legend: {
-            display: true, position: 'bottom',
-            labels: { font: { size: 10 }, boxWidth: 12, padding: 16, color: 'rgba(15,23,42,0.5)' },
-          },
-          tooltip: {
-            callbacks: {
-              title: ctx => `FPR: ${(ctx[0].parsed.x * 100).toFixed(0)}%`,
-              label: ctx => ` TPR: ${(ctx.parsed.y * 100).toFixed(0)}%`
-            },
-          },
-        },
-        scales: {
-          x: {
-            grid: { color: 'rgba(15,23,42,0.04)' },
-            border: { display: false },
-            title: { display: true, text: 'False Positive Rate', font: { size: 10 }, color: 'rgba(15,23,42,0.4)' },
-            ticks: { font: { size: 9 }, color: 'rgba(15,23,42,0.35)', callback: v => (v * 100).toFixed(0) + '%' },
-            min: 0, max: 1,
-          },
-          y: {
-            grid: { color: 'rgba(15,23,42,0.04)' },
-            border: { display: false },
-            title: { display: true, text: 'True Positive Rate', font: { size: 10 }, color: 'rgba(15,23,42,0.4)' },
-            ticks: { font: { size: 9 }, color: 'rgba(15,23,42,0.35)', callback: v => (v * 100).toFixed(0) + '%' },
-            min: 0, max: 1,
-          },
-        },
-      },
-    })
-    return () => chartRef.current?.destroy()
-  }, [])
-
-  return <canvas ref={ref} />
-}
-
-// ── Feature Bar Chart ────────────────────────────────────────────────────────
-function FeatureChart() {
-  const ref = useRef(null)
-  const chartRef = useRef(null)
-
-  useEffect(() => {
-    if (chartRef.current) chartRef.current.destroy()
-
-    // Estimated feature importance weights (representative of a VotingClassifier)
-    const features = [
-      { name: 'metabolic_risk', weight: 0.142, group: 'derived' },
-      { name: 'glucose', weight: 0.098, group: 'raw' },
-      { name: 'age', weight: 0.091, group: 'raw' },
-      { name: 'blood_pressure', weight: 0.087, group: 'raw' },
-      { name: 'bmi', weight: 0.082, group: 'raw' },
-      { name: 'bmi_glucose_interaction', weight: 0.071, group: 'derived' },
-      { name: 'cholesterol', weight: 0.065, group: 'raw' },
-      { name: 'age_bp_interaction', weight: 0.058, group: 'derived' },
-      { name: 'smoking_bp_risk', weight: 0.052, group: 'behavioral' },
-      { name: 'activity_bmi_risk', weight: 0.047, group: 'behavioral' },
-      { name: 'pulse_pressure', weight: 0.041, group: 'derived' },
-      { name: 'glucose_category', weight: 0.035, group: 'derived' },
-      { name: 'smoking_glucose_risk', weight: 0.031, group: 'behavioral' },
-      { name: 'bp_category', weight: 0.028, group: 'derived' },
-      { name: 'activity_glucose_risk', weight: 0.024, group: 'behavioral' },
-    ]
-
-    const colorMap = { raw: '#0fa88a', derived: '#2563eb', behavioral: '#7c3aed' }
-
-    chartRef.current = new Chart(ref.current, {
-      type: 'bar',
-      data: {
-        labels: features.map(f => f.name.replace(/_/g, ' ')),
-        datasets: [{
-          data: features.map(f => f.weight),
-          backgroundColor: features.map(f => colorMap[f.group]),
-          borderRadius: 4,
-          barPercentage: 0.7,
-        }],
-      },
-      options: {
-        indexAxis: 'y',
-        responsive: true, maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: { label: ctx => ` Importance: ${(ctx.raw * 100).toFixed(1)}%` },
-          },
-        },
-        scales: {
-          x: {
-            grid: { color: 'rgba(15,23,42,0.04)' },
-            border: { display: false },
-            ticks: { font: { size: 9 }, color: 'rgba(15,23,42,0.35)', callback: v => (v * 100).toFixed(0) + '%' },
-          },
-          y: {
-            grid: { display: false },
-            border: { display: false },
-            ticks: { font: { size: 10 }, color: 'rgba(15,23,42,0.5)' },
-          },
-        },
-      },
-    })
-    return () => chartRef.current?.destroy()
-  }, [])
-
-  return <canvas ref={ref} />
-}
-
-// ── Main Model Metrics Page ──────────────────────────────────────────────────
 export default function ModelMetrics() {
-  const mainMetrics = [
-    { label: 'Accuracy', value: MODEL_META.accuracy, description: 'Overall correct predictions', color: 'linear-gradient(135deg,#0fa88a,#14b8a6)', icon: Target },
-    { label: 'ROC-AUC', value: MODEL_META.roc_auc, description: 'Area under ROC curve', color: 'linear-gradient(135deg,#2563eb,#3b82f6)', icon: BarChart3 },
-    { label: 'F1 Score', value: MODEL_META.f1, description: 'Harmonic mean of precision & recall', color: 'linear-gradient(135deg,#7c3aed,#8b5cf6)', icon: Layers },
-    { label: 'Precision', value: MODEL_META.precision, description: 'Positive predictive value', color: 'linear-gradient(135deg,#d97706,#f59e0b)', icon: Microscope },
-    { label: 'Recall', value: MODEL_META.recall, description: 'True positive rate (Sensitivity)', color: 'linear-gradient(135deg,#e11d48,#f43f5e)', icon: Cpu },
-  ]
+  const { meta, error } = useMetadata()
+  const loading = !meta && !error
+  const m = meta?.metrics ?? {}
 
-  const ensembleModels = [
-    { name: 'XGBoost', weight: '38%', desc: 'Gradient boosted trees with regularization', color: '#0fa88a', bg: '#f0fdf9' },
-    { name: 'Random Forest', weight: '25%', desc: 'Bagged ensemble of decision trees', color: '#2563eb', bg: '#eff6ff' },
-    { name: 'Gradient Boost', weight: '22%', desc: 'Sequential boosting with shrinkage', color: '#7c3aed', bg: '#f5f3ff' },
-    { name: 'Logistic Regression', weight: '15%', desc: 'Linear model with L2 regularization', color: '#d97706', bg: '#fffbeb' },
+  const cards = [
+    { label: 'Accuracy', value: m.accuracy, desc: 'Correct predictions', color: 'linear-gradient(135deg,#0fa88a,#14b8a6)', icon: Target },
+    { label: 'ROC-AUC', value: m.roc_auc, desc: 'Ranking quality', color: 'linear-gradient(135deg,#2563eb,#3b82f6)', icon: BarChart3 },
+    { label: 'Precision', value: m.precision, desc: 'Flagged who are positive', color: 'linear-gradient(135deg,#d97706,#f59e0b)', icon: Microscope },
+    { label: 'Recall', value: m.recall, desc: 'Positives caught', color: 'linear-gradient(135deg,#e11d48,#f43f5e)', icon: Crosshair },
+    { label: 'Specificity', value: m.specificity, desc: 'Negatives cleared', color: 'linear-gradient(135deg,#7c3aed,#8b5cf6)', icon: Layers },
   ]
 
   return (
-    <div style={{ padding: '22px 24px 40px' }}>
-      <div style={{ marginBottom: 20 }}>
-        <div style={{ fontSize: 20, fontWeight: 600, color: '#0f172a', marginBottom: 4 }}>Model Performance</div>
-        <div style={{ fontSize: 13, color: 'rgba(15,23,42,0.4)' }}>
-          {MODEL_META.model_type} — Threshold: {MODEL_META.threshold.toFixed(2)}
-        </div>
+    <div className="mx-auto max-w-6xl space-y-4">
+      <PageHeader
+        title="Model Performance"
+        sub={meta ? `${meta.model_type} · threshold ${meta.threshold.toFixed(2)} · trained ${new Date(meta.trained_at).toLocaleDateString()}` : 'Loading model details…'}
+      />
+      {error && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-2.5 text-[12px] text-rose-700">Couldn't load model metadata: {error}</p>}
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+        {cards.map(c => <Metric key={c.label} loading={loading} {...c} />)}
       </div>
 
-      {/* Primary Metrics */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 14, marginBottom: 20 }}>
-        {mainMetrics.map(m => <MetricCard key={m.label} {...m} />)}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader title="ROC curve" sub={meta ? `AUC ${m.roc_auc.toFixed(3)} on ${meta.dataset.test_rows.toLocaleString()} held-out patients` : ' '} />
+          <div className="p-4">
+            <Handoff loading={loading} skeleton={block(260)}>
+              <div className="h-[260px]">
+                {meta && <Line
+                  data={{ datasets: [
+                    { label: 'Model', data: xy(meta.roc_curve), borderColor: '#2563eb', backgroundColor: 'rgba(37,99,235,0.08)', fill: true, pointRadius: 0, borderWidth: 2.5 },
+                    { label: 'Random', data: [{ x: 0, y: 0 }, { x: 1, y: 1 }], borderColor: 'rgba(15,23,42,0.2)', borderDash: [5, 5], pointRadius: 0, borderWidth: 1 },
+                  ] }}
+                  options={{ maintainAspectRatio: false, parsing: false,
+                    plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } },
+                    scales: { x: { ...linear, title: { display: true, text: 'False positive rate' } }, y: { ...linear, title: { display: true, text: 'True positive rate' } } } }}
+                />}
+              </div>
+            </Handoff>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="Calibration" sub="Does a predicted 70% really mean 70%? Closer to the diagonal is better." />
+          <div className="p-4">
+            <Handoff loading={loading} skeleton={block(260)}>
+              <div className="h-[260px]">
+                {meta && <Line
+                  data={{ datasets: [
+                    { label: 'Model', data: xy(meta.calibration_curve), borderColor: '#0fa88a', pointBackgroundColor: '#0fa88a', pointRadius: 4, borderWidth: 2 },
+                    { label: 'Perfect', data: [{ x: 0, y: 0 }, { x: 1, y: 1 }], borderColor: 'rgba(15,23,42,0.2)', borderDash: [5, 5], pointRadius: 0, borderWidth: 1 },
+                  ] }}
+                  options={{ maintainAspectRatio: false, parsing: false,
+                    plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } },
+                    scales: { x: { ...linear, title: { display: true, text: 'Predicted risk' } }, y: { ...linear, title: { display: true, text: 'Observed rate' } } } }}
+                />}
+              </div>
+            </Handoff>
+          </div>
+        </Card>
       </div>
 
-      {/* Cross-Validation + Confusion Matrix row */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 20 }}>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <Card>
+          <CardHeader title="What the model relies on" sub={meta?.feature_importance_method ?? 'Average impact of each input on the prediction'} />
+          <div className="p-4">
+            <Handoff loading={loading} skeleton={block(300)}>
+              {meta && <Importance rows={meta.feature_importance} />}
+            </Handoff>
+          </div>
+        </Card>
 
-        {/* Confusion Matrix */}
-        <div style={card}>
-          <div style={cardHeader}>
-            <div>
-              <div style={cardTitle}>Confusion Matrix</div>
-              <div style={cardSub}>Classification performance breakdown (est. on 2000 samples)</div>
-            </div>
+        <Card>
+          <CardHeader title="Confusion matrix" sub={meta ? `Held-out test set at threshold ${meta.threshold.toFixed(2)}` : ' '} />
+          <div className="p-4">
+            <Handoff loading={loading} skeleton={block(200)}>
+              {meta && <Confusion cm={meta.confusion_matrix} />}
+            </Handoff>
           </div>
-          <div style={{ padding: '16px 18px' }}>
-            <ConfusionMatrix />
-          </div>
-        </div>
-
-        {/* ROC Curve */}
-        <div style={card}>
-          <div style={cardHeader}>
-            <div>
-              <div style={cardTitle}>ROC Curve</div>
-              <div style={cardSub}>AUC = {MODEL_META.roc_auc.toFixed(3)} · CV AUC = {MODEL_META.cv_roc_auc_mean.toFixed(3)} ± {MODEL_META.cv_roc_auc_std.toFixed(4)}</div>
-            </div>
-          </div>
-          <div style={{ padding: '16px 18px' }}>
-            <div style={{ height: 260 }}>
-              <ROCChart />
-            </div>
-          </div>
-        </div>
+        </Card>
       </div>
 
-      {/* Feature Importance + Ensemble row */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: 14, marginBottom: 20 }}>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <Card>
+          <CardHeader title="Model comparison" sub="5-fold cross-validation on the training split" />
+          <Handoff loading={loading} skeleton={<div className="space-y-2 p-4">{[0, 1, 2, 3, 4].map(i => <Skeleton key={i} className="h-8 w-full" />)}</div>}>
+            {meta && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-[12px]">
+                  <thead><tr className="text-left text-[10px] uppercase tracking-[0.06em] text-slate-400">
+                    <th className="px-4 py-2.5 font-semibold">Model</th><th className="px-3 font-semibold">AUC</th><th className="px-3 font-semibold">Accuracy</th><th className="px-3 font-semibold">Brier ↓</th>
+                  </tr></thead>
+                  <tbody>
+                    {meta.model_comparison.map(r => {
+                      const chosen = meta.model_type.startsWith(r.model)
+                      return (
+                        <tr key={r.model} className={`border-t border-slate-900/[0.04] ${chosen ? 'bg-teal-50/60 font-medium text-teal-900' : 'text-slate-700'}`}>
+                          <td className="px-4 py-2">{r.model}{chosen && <span className="ml-2 rounded bg-teal-600 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-white">selected</span>}</td>
+                          <td className="px-3 font-mono">{r.cv_roc_auc.toFixed(4)}</td>
+                          <td className="px-3 font-mono">{pct(r.cv_accuracy)}</td>
+                          <td className="px-3 font-mono">{r.cv_brier.toFixed(4)}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Handoff>
+        </Card>
 
-        {/* Feature Importance */}
-        <div style={card}>
-          <div style={cardHeader}>
-            <div>
-              <div style={cardTitle}>Feature Importance</div>
-              <div style={cardSub}>Top 15 features ranked by contribution</div>
-            </div>
-          </div>
-          <div style={{ padding: '16px 18px' }}>
-            <div style={{ height: 400 }}>
-              <FeatureChart />
-            </div>
-            <div style={{ display: 'flex', gap: 16, marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(15,23,42,0.05)' }}>
-              {[
-                { label: 'Raw Input (9)', color: '#0fa88a' },
-                { label: 'Derived (8)', color: '#2563eb' },
-                { label: 'Behavioral (5)', color: '#7c3aed' },
-              ].map(t => (
-                <div key={t.label} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <div style={{ width: 8, height: 8, borderRadius: 2, background: t.color }} />
-                  <span style={{ fontSize: 11, color: 'rgba(15,23,42,0.5)' }}>{t.label}</span>
+        <Card>
+          <CardHeader title="Training data & risk tiers" />
+          <div className="p-4">
+            <Handoff loading={loading} skeleton={block(200)}>
+              {meta && (
+                <div className="space-y-3 text-[12px] text-slate-600">
+                  <p>
+                    <b className="text-slate-800">{meta.dataset.name}</b>: {meta.dataset.rows_clean.toLocaleString()} patients after removing {meta.dataset.rows_removed.toLocaleString()} implausible or duplicate records. {pct(meta.dataset.prevalence, 0)} have cardiovascular disease.
+                  </p>
+                  <ul className="space-y-1.5">
+                    {meta.risk_tiers.map(t => (
+                      <li key={t.name} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
+                        <span><b className="text-slate-800">{t.name}</b> <span className="text-slate-400">{pct(t.min, 0)}–{pct(t.max, 0)}</span></span>
+                        <span className="text-slate-500">{pct(t.observed_disease_rate, 0)} actually had CVD</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="flex gap-1.5 text-[11px] leading-relaxed text-slate-400">
+                    <Gauge size={12} className="mt-0.5 shrink-0" />
+                    Monotonic constraints guarantee risk never goes down when blood pressure, cholesterol, glucose, BMI, age, smoking or alcohol go up.
+                  </p>
                 </div>
-              ))}
-            </div>
+              )}
+            </Handoff>
           </div>
-        </div>
-
-        {/* Ensemble + Datasets + CV */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-
-          {/* Ensemble Composition */}
-          <div style={card}>
-            <div style={cardHeader}>
-              <div>
-                <div style={cardTitle}>Ensemble Composition</div>
-                <div style={cardSub}>Soft voting with calibrated probabilities</div>
-              </div>
-            </div>
-            <div style={{ padding: '16px 18px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {ensembleModels.map(m => (
-                  <div key={m.name} style={{
-                    display: 'flex', alignItems: 'center', gap: 12,
-                    padding: '10px 12px', borderRadius: 10,
-                    background: m.bg, border: '1px solid rgba(15,23,42,0.06)',
-                  }}>
-                    <div style={{
-                      width: 36, height: 4, borderRadius: 2, background: m.color,
-                      opacity: 0.6,
-                    }} />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, color: m.color }}>{m.name}</div>
-                      <div style={{ fontSize: 10, color: 'rgba(15,23,42,0.4)' }}>{m.desc}</div>
-                    </div>
-                    <div style={{
-                      fontSize: 14, fontWeight: 700, fontFamily: 'DM Mono, monospace',
-                      color: m.color,
-                    }}>
-                      {m.weight}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Cross-Validation */}
-          <div style={card}>
-            <div style={cardHeader}>
-              <div>
-                <div style={cardTitle}>Cross-Validation</div>
-                <div style={cardSub}>5-fold stratified cross-validation</div>
-              </div>
-            </div>
-            <div style={{ padding: '16px 18px' }}>
-              <div style={{ display: 'flex', gap: 12 }}>
-                <div style={{ flex: 1, padding: '12px', background: '#eff6ff', borderRadius: 10, textAlign: 'center' }}>
-                  <div style={{ fontSize: 18, fontWeight: 700, fontFamily: 'DM Mono, monospace', color: '#2563eb' }}>
-                    {(MODEL_META.cv_roc_auc_mean * 100).toFixed(2)}%
-                  </div>
-                  <div style={{ fontSize: 10, color: 'rgba(15,23,42,0.4)', marginTop: 2 }}>CV ROC-AUC Mean</div>
-                </div>
-                <div style={{ flex: 1, padding: '12px', background: '#f0fdf9', borderRadius: 10, textAlign: 'center' }}>
-                  <div style={{ fontSize: 18, fontWeight: 700, fontFamily: 'DM Mono, monospace', color: '#0fa88a' }}>
-                    {(MODEL_META.cv_accuracy_mean * 100).toFixed(2)}%
-                  </div>
-                  <div style={{ fontSize: 10, color: 'rgba(15,23,42,0.4)', marginTop: 2 }}>CV Accuracy Mean</div>
-                </div>
-              </div>
-              <div style={{
-                marginTop: 10, padding: '8px 10px', borderRadius: 6,
-                background: '#f8fafc', border: '1px solid rgba(15,23,42,0.06)',
-                fontSize: 11, color: 'rgba(15,23,42,0.45)', textAlign: 'center',
-              }}>
-                Std deviation: ±{(MODEL_META.cv_roc_auc_std * 100).toFixed(2)}% — Very stable model
-              </div>
-            </div>
-          </div>
-
-          {/* Datasets Used */}
-          <div style={card}>
-            <div style={cardHeader}>
-              <div>
-                <div style={cardTitle}>Training Datasets</div>
-                <div style={cardSub}>{MODEL_META.datasets.length} clinical datasets combined</div>
-              </div>
-            </div>
-            <div style={{ padding: '16px 18px' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {MODEL_META.datasets.map(ds => (
-                  <span key={ds} style={{
-                    fontSize: 11, fontWeight: 600, padding: '5px 10px', borderRadius: 7,
-                    background: '#f8fafc', border: '1px solid rgba(15,23,42,0.08)',
-                    color: 'rgba(15,23,42,0.55)',
-                  }}>
-                    <Database size={10} style={{ display: 'inline', marginRight: 4, verticalAlign: -1 }} />
-                    {ds}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Disclaimer */}
-      <div style={{
-        padding: '12px 16px', borderRadius: 10,
-        background: '#f8fafc', border: '1px solid rgba(15,23,42,0.08)',
-        fontSize: 11, color: 'rgba(15,23,42,0.4)', lineHeight: 1.6, textAlign: 'center',
-      }}>
-        ⚠ All metrics reflect the model's performance on held-out test data. Feature importance values
-        are aggregated across ensemble sub-models. This model is for educational/research purposes only.
+        </Card>
       </div>
     </div>
   )
 }
-
-const card = {
-  background: '#ffffff', borderRadius: 14, border: '1px solid rgba(15,23,42,0.08)',
-}
-const cardHeader = {
-  padding: '16px 18px 12px', borderBottom: '1px solid rgba(15,23,42,0.04)',
-  display: 'flex', justifyContent: 'space-between',
-}
-const cardTitle = { fontSize: 14, fontWeight: 600, color: '#0f172a' }
-const cardSub   = { fontSize: 12, color: 'rgba(15,23,42,0.4)', marginTop: 1 }

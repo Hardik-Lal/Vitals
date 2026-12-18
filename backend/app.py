@@ -1,166 +1,194 @@
-from flask import Flask, request, jsonify
-from flask_cors import CORS
-from sklearn.linear_model import LogisticRegression
+"""VITALS backend — cardiovascular risk prediction API."""
+import json
+import logging
+import os
+from pathlib import Path
+
 import joblib
 import numpy as np
 import pandas as pd
-import json
-import os
+from flask import Flask, jsonify, request
+from flask_cors import CORS
+
+HERE = Path(__file__).resolve().parent
+log = logging.getLogger("vitals")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 app = Flask(__name__)
 CORS(app)
 
-model = joblib.load("model.pkl")
+MODEL = joblib.load(HERE / "model.joblib")
+META = json.loads((HERE / "model_metadata.json").read_text())
+FEATURES = META["features"]
+THRESHOLD = META["threshold"]
+TIERS = META["risk_tiers"]
+MAPPING = META["input_mapping"]
 
-# Fix for sklearn 1.6+ compatibility
+# name -> (min, max, required, default)
+FIELDS = {
+    "age":               (18, 100, True,  None),
+    "gender":            (0, 1,    True,  None),   # 1 male, 0 female
+    "bmi":               (12, 70,  True,  None),
+    "blood_pressure":    (70, 250, True,  None),   # systolic, mmHg
+    "diastolic":         (40, 150, False, None),   # mmHg; estimated from systolic if absent
+    "cholesterol":       (80, 500, False, 180),    # total, mg/dL
+    "glucose":           (40, 500, False, 90),     # fasting, mg/dL
+    "smoking_status":    (0, 2,    False, 0),      # 0 never, 1 former, 2 current
+    "physical_activity": (0, 4,    False, 2),      # 0 sedentary … 4 very active
+    "alcohol_intake":    (0, 2,    False, 0),      # 0 none, 1 moderate, 2 high
+}
+INTEGER_FIELDS = {"gender", "smoking_status", "physical_activity", "alcohol_intake"}
 
-def fix_multi_class(obj):
-    if hasattr(obj, 'multi_class'):
-        del obj.__dict__['multi_class']
-    if hasattr(obj, 'estimators_'):
-        for est in obj.estimators_:
-            fix_multi_class(est)
-    if hasattr(obj, 'steps'):
-        for _, step in obj.steps:
-            fix_multi_class(step)
-    if hasattr(obj, 'estimators'):
-        for _, est in obj.estimators:
-            fix_multi_class(est)
+TIER_STYLE = {
+    "Low Risk": ("Healthy", "green"),
+    "Moderate Risk": ("At Risk", "orange"),
+    "High Risk": ("High Risk", "red"),
+}
 
-fix_multi_class(model)
 
-# Load metadata for threshold - check multiple locations
-with open("model_metadata.json", "r") as f:
-    metadata = json.load(f)
+class ValidationError(Exception):
+    def __init__(self, fields):
+        super().__init__("Invalid input")
+        self.fields = fields
 
-THRESHOLD = metadata.get("threshold", 0.5)
 
-@app.route("/")
+def parse(payload):
+    if not isinstance(payload, dict):
+        raise ValidationError({"_": "Request body must be a JSON object."})
+    out, errors = {}, {}
+    for name, (lo, hi, required, default) in FIELDS.items():
+        raw = payload.get(name)
+        if raw is None or raw == "":
+            if required:
+                errors[name] = "Required."
+            else:
+                out[name] = default
+            continue
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            errors[name] = "Must be a number."
+            continue
+        if not np.isfinite(val) or not lo <= val <= hi:
+            errors[name] = f"Must be between {lo} and {hi}."
+            continue
+        if name in INTEGER_FIELDS:
+            if val != int(val):
+                errors[name] = "Must be a whole number."
+                continue
+            val = int(val)
+        out[name] = val
+    if not errors and out["diastolic"] is not None and out["diastolic"] >= out["blood_pressure"]:
+        errors["diastolic"] = "Must be lower than systolic blood pressure."
+    if errors:
+        raise ValidationError(errors)
+    return out
+
+
+def level(value, cuts):
+    """Map a mg/dL lab value onto the dataset's 1/2/3 category scale."""
+    return 1 + int(value >= cuts[0]) + int(value >= cuts[1])
+
+
+def to_features(v):
+    diastolic = v["diastolic"]
+    if diastolic is None:
+        fit = MAPPING["diastolic_from_systolic"]
+        diastolic = float(np.clip(round(fit["slope"] * v["blood_pressure"] + fit["intercept"]), 40,
+                                  v["blood_pressure"] - 10))
+    row = {
+        "age": v["age"], "male": v["gender"], "bmi": v["bmi"],
+        "ap_hi": v["blood_pressure"], "ap_lo": diastolic,
+        "pulse_pressure": v["blood_pressure"] - diastolic,
+        "chol_level": level(v["cholesterol"], MAPPING["cholesterol_cuts_mg_dl"]),
+        "gluc_level": level(v["glucose"], MAPPING["glucose_cuts_mg_dl"]),
+        "smoker": int(v["smoking_status"] == 2),
+        "alcohol": int(v["alcohol_intake"] >= 1),
+        "active": int(v["physical_activity"] >= 2),
+    }
+    return row, diastolic
+
+
+def what_if(row):
+    """Counterfactuals: how much would risk change if one modifiable factor were healthy?"""
+    scenarios = []
+    if row["ap_hi"] > 120 or row["ap_lo"] > 80:
+        hi, lo = min(row["ap_hi"], 120), min(row["ap_lo"], 80)
+        scenarios.append(("blood_pressure", "Blood pressure at 120/80",
+                          {"ap_hi": hi, "ap_lo": lo, "pulse_pressure": hi - lo}))
+    if row["chol_level"] > 1:
+        scenarios.append(("cholesterol", "Cholesterol below 200 mg/dL", {"chol_level": 1}))
+    if row["gluc_level"] > 1:
+        scenarios.append(("glucose", "Fasting glucose below 100 mg/dL", {"gluc_level": 1}))
+    if row["bmi"] > 25:
+        scenarios.append(("bmi", "BMI at 24.9", {"bmi": 24.9}))
+    if not row["active"]:
+        scenarios.append(("physical_activity", "Regular physical activity", {"active": 1}))
+    if row["smoker"]:
+        scenarios.append(("smoking_status", "Not smoking", {"smoker": 0}))
+    if row["alcohol"]:
+        scenarios.append(("alcohol_intake", "No alcohol", {"alcohol": 0}))
+    return scenarios
+
+
+@app.get("/")
 def home():
     return "VITALS Backend running 🚀"
 
-@app.route("/predict", methods=["POST"])
+
+@app.get("/health")
+def health():
+    return jsonify(status="ok", model=META["model_type"], trained_at=META["trained_at"])
+
+
+@app.get("/metadata")
+def metadata():
+    resp = jsonify(META)
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
+@app.post("/predict")
 def predict():
-    data = request.get_json()
-    
-    # Extract features
-    age = data.get("age")
-    gender = data.get("gender")
-    bmi = data.get("bmi")
-    blood_pressure = data.get("blood_pressure")
-    cholesterol = data.get("cholesterol")
-    glucose = data.get("glucose")
-    smoking_status = int(data.get("smoking_status", 0))
-    physical_activity = data.get("physical_activity", 2)
-    alcohol_intake = int(data.get("alcohol_intake", 0))
+    try:
+        values = parse(request.get_json(silent=True))
+    except ValidationError as e:
+        return jsonify(error="Invalid input", fields=e.fields), 400
 
-    print(f"DEBUG: physical_activity type = {type(physical_activity)}, value = {physical_activity}")
+    row, diastolic = to_features(values)
+    scenarios = what_if(row)
+    rows = [row] + [{**row, **changes} for _, _, changes in scenarios]
+    probs = MODEL.predict_proba(pd.DataFrame(rows, columns=FEATURES))[:, 1]
+    prob = float(probs[0])
 
-    # Compute derived features (must match preprocess.py exactly)
-    age_group = 0 if age <= 30 else 1 if age <= 45 else 2 if age <= 60 else 3
-    bmi_category = 0 if bmi <= 18.5 else 1 if bmi <= 25 else 2 if bmi <= 30 else 3
-    bp_category = 0 if blood_pressure <= 90 else 1 if blood_pressure <= 120 else 2 if blood_pressure <= 140 else 3
-    glucose_category = 0 if glucose <= 70 else 1 if glucose <= 100 else 2 if glucose <= 126 else 3
-    pulse_pressure = blood_pressure - (blood_pressure * 0.6)
-    metabolic_risk = age * 0.25 + bmi * 0.20 + blood_pressure * 0.20 + glucose * 0.20 + cholesterol * 0.15
-    bmi_glucose_interaction = bmi * glucose / 1000
-    age_bp_interaction = age * blood_pressure / 1000
+    tier = next(t for t in TIERS if t["min"] <= prob < t["max"] or t is TIERS[-1])
+    classification, color = TIER_STYLE[tier["name"]]
+    factors = sorted(
+        ({"factor": key, "label": label, "risk_if_changed": float(p), "delta": float(p - prob)}
+         for (key, label, _), p in zip(scenarios, probs[1:])),
+        key=lambda f: f["delta"],
+    )
 
-    # Behavioral-physiological interaction features
-    smoking_bp_risk = smoking_status * blood_pressure / 140
-    smoking_glucose_risk = smoking_status * glucose / 100
-    # Higher activity should reduce risk: use inverse of activity (0=sedentary to 4=athlete)
-    activity_bmi_risk = (4 - physical_activity) * bmi / 30
-    activity_glucose_risk = (4 - physical_activity) * glucose / 100
-    alcohol_liver_risk = alcohol_intake * glucose / 100
+    return jsonify(
+        probability=prob,
+        risk_level=tier["name"],
+        classification=classification,
+        risk_color=color,
+        above_threshold=prob >= THRESHOLD,
+        threshold=THRESHOLD,
+        tier_observed_rate=tier["observed_disease_rate"],
+        factors=factors,
+        inputs_used={**values, "diastolic": diastolic, "diastolic_estimated": values["diastolic"] is None},
+    )
 
-    features = [
-        age, gender, bmi, blood_pressure, cholesterol,
-        glucose, smoking_status, physical_activity, alcohol_intake,
-        age_group, bmi_category, bp_category, glucose_category,
-        pulse_pressure, metabolic_risk, bmi_glucose_interaction, age_bp_interaction,
-        smoking_bp_risk, smoking_glucose_risk, activity_bmi_risk, activity_glucose_risk, alcohol_liver_risk
-    ]
 
-    feature_names = [
-        'age', 'gender', 'bmi', 'blood_pressure', 'cholesterol',
-        'glucose', 'smoking_status', 'physical_activity', 'alcohol_intake',
-        'age_group', 'bmi_category', 'bp_category', 'glucose_category',
-        'pulse_pressure', 'metabolic_risk', 'bmi_glucose_interaction', 'age_bp_interaction',
-        'smoking_bp_risk', 'smoking_glucose_risk', 'activity_bmi_risk', 'activity_glucose_risk', 'alcohol_liver_risk'
-    ]
+@app.errorhandler(Exception)
+def on_error(e):
+    code = getattr(e, "code", 500)
+    if code == 500:
+        log.exception("Unhandled error")
+    return jsonify(error=getattr(e, "description", "Internal server error")), code
 
-    features_df = pd.DataFrame([features], columns=feature_names)
-    prob = model.predict_proba(features_df)[0][1]
-
-    # Rule-based alcohol adjustment (multiplicative, not additive)
-    if alcohol_intake == 1:  # Moderate
-        if prob < 0.50:
-            prob = prob * 1.15  # Increase by 15%
-        else:
-            prob = prob * 1.10  # Increase by 10%
-    elif alcohol_intake == 2:  # High
-        if prob < 0.50:
-            prob = prob * 1.25  # Increase by 25%
-        else:
-            prob = prob * 1.20  # Increase by 20%
-    # alcohol_intake == 0 (Low) → no adjustment
-
-    # Rule-based smoking adjustment (multiplicative)
-    if smoking_status == 1:  # Former smoker
-        prob = prob * 1.10  # Increase by 10%
-    elif smoking_status == 2:  # Current smoker
-        prob = prob * 1.25  # Increase by 25%
-    # smoking_status == 0 (Never) → no adjustment
-
-    # Rule-based physical activity adjustment (higher activity reduces risk)
-    print(f"DEBUG: probability before activity adjustment = {prob}")
-    if physical_activity == 0 or physical_activity == "0":  # Sedentary
-        prob = prob * 1.15  # Increase by 15%
-        print(f"DEBUG: Applied Sedentary adjustment, new prob = {prob}")
-    elif physical_activity == 1 or physical_activity == "1":  # Low
-        prob = prob * 1.05  # Increase by 5%
-        print(f"DEBUG: Applied Low adjustment, new prob = {prob}")
-    elif physical_activity == 3 or physical_activity == "3":  # Active
-        prob = prob * 0.92  # Decrease by 8%
-        print(f"DEBUG: Applied Active adjustment, new prob = {prob}")
-    elif physical_activity == 4 or physical_activity == "4":  # Very Active
-        prob = prob * 0.70  # Decrease by 30%
-        print(f"DEBUG: Applied Very Active adjustment, new prob = {prob}")
-    else:
-        print(f"DEBUG: No activity adjustment (Moderate), prob = {prob}")
-    # physical_activity == 2 (Moderate) → no adjustment
-
-    prob = min(prob, 1.0)  # Cap at 100%
-
-    # Risk level and classification (aligned logic)
-    if prob < 0.15:
-        risk_level = "Low Risk"
-        classification = "Healthy"
-        risk_color = "green"
-    elif prob < 0.35:
-        risk_level = "Moderate Risk"
-        classification = "At Risk"
-        risk_color = "orange"
-    else:
-        risk_level = "High Risk"
-        classification = "High Risk"
-        risk_color = "red"
-
-    return (jsonify({
-    "probability": float(prob),
-    "risk_level": risk_level,
-    "classification": classification,
-    "risk_color": risk_color
-}), 200, {
-    "Access-Control-Allow-Origin": "*"
-})
 
 if __name__ == "__main__":
-    import os
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
-
-
-
-
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5001)))
