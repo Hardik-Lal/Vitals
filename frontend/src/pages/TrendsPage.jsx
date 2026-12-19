@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Line } from 'react-chartjs-2'
 import { ArrowDown, ArrowUp, BarChart3, LineChart, TrendingUp } from 'lucide-react'
-import { grid, pctTick } from '../lib/charts'
-import { Card, CardHeader, Empty, PageHeader } from '../components/ui/Card'
-import PillGroup from '../components/ui/PillGroup'
-import TiltCard from '../components/ui/TiltCard'
-import ToggleSquash from '../components/ui/ToggleSquash'
-import { useHistory } from '../lib/history'
-import { pct, tierOf } from '../lib/risk'
+import { grid, pctTick } from '../utils/chartSetup'
+import { Card, CardHeader, Empty, PageHeader } from '../components/common/Card'
+import TapPillGlide from '../components/interactions/TapPillGlide'
+import VelocityTilt from '../components/interactions/VelocityTilt'
+import ToggleSquash from '../components/interactions/ToggleSquash'
+import { useHistory } from '../services/historyStorage'
+import { pct, tierOf } from '../utils/riskHelpers'
 
 const RANGES = [[7, '7 days'], [30, '30 days'], [0, 'All']]
 
@@ -27,17 +27,17 @@ const bandsPlugin = {
 
 function Stat({ icon: Icon, label, value, tint }) {
   return (
-    <TiltCard className="flex items-center gap-3 p-4">
+    <VelocityTilt className="flex items-center gap-3 p-4">
       <div className="grid h-9 w-9 place-items-center rounded-[10px]" style={{ background: tint }}><Icon size={16} color="white" /></div>
       <div>
         <div className="font-mono text-[19px] font-semibold text-slate-900">{value}</div>
         <div className="text-[11px] text-slate-400">{label}</div>
       </div>
-    </TiltCard>
+    </VelocityTilt>
   )
 }
 
-export default function Trends() {
+export default function TrendsPage() {
   const history = useHistory()
   const [range, setRange] = useState(0)
   const [bands, setBands] = useState(true)
@@ -54,7 +54,7 @@ export default function Trends() {
       <PageHeader
         title="Prediction Trends"
         sub="How your estimated risk changes across assessments"
-        right={<PillGroup size="sm" label="Time range" options={RANGES} value={range} onChange={setRange} />}
+        right={<TapPillGlide size="sm" label="Time range" options={RANGES} value={range} onChange={setRange} />}
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

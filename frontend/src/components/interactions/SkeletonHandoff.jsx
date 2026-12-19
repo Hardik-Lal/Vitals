@@ -9,7 +9,7 @@ export function Skeleton({ className = '', style }) {
  * takes over the skeleton's footprint without a layout jump: the skeleton
  * dissolves upward while the real content sharpens in from a soft blur.
  */
-export function Handoff({ loading, skeleton, children, className = '' }) {
+export function SkeletonHandoff({ loading, skeleton, children, className = '' }) {
   return (
     <div className={`grid grid-cols-[minmax(0,1fr)] ${className}`} aria-busy={loading}>
       <AnimatePresence initial={false}>

@@ -2,17 +2,17 @@ import { Suspense, lazy, useEffect, useState } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import Sidebar, { NAV } from './components/layout/Sidebar'
 import Topbar from './components/layout/Topbar'
-import { Skeleton } from './components/ui/Skeleton'
-import { latestEntry, useHistory } from './lib/history'
+import { Skeleton } from './components/interactions/SkeletonHandoff'
+import { latestEntry, useHistory } from './services/historyStorage'
 
 // Each page is its own chunk; Chart.js only loads with the pages that draw charts.
 const PAGES = {
-  dashboard: lazy(() => import('./pages/Dashboard')),
-  predict: lazy(() => import('./pages/Predict')),
-  trends: lazy(() => import('./pages/Trends')),
-  model: lazy(() => import('./pages/ModelMetrics')),
-  history: lazy(() => import('./pages/History')),
-  reports: lazy(() => import('./pages/Reports')),
+  dashboard: lazy(() => import('./pages/DashboardPage')),
+  predict: lazy(() => import('./pages/RiskPredictPage')),
+  trends: lazy(() => import('./pages/TrendsPage')),
+  model: lazy(() => import('./pages/ModelMetricsPage')),
+  history: lazy(() => import('./pages/HistoryPage')),
+  reports: lazy(() => import('./pages/ReportsPage')),
 }
 const IDS = NAV.flatMap(s => s.items).map(i => i.id)
 const fromHash = () => {

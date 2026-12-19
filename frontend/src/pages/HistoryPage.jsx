@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ClipboardList, FileDown, MoreHorizontal, RotateCcw, SearchX, Trash2 } from 'lucide-react'
-import { Card, Empty, PageHeader } from '../components/ui/Card'
-import HoldToConfirm from '../components/ui/HoldToConfirm'
-import OriginMenu from '../components/ui/OriginMenu'
-import PillGroup from '../components/ui/PillGroup'
-import SearchExpand from '../components/ui/SearchExpand'
-import { clearHistory, deleteEntry, useHistory } from '../lib/history'
-import { labelOf, pct, tierOf } from '../lib/risk'
-import { downloadCSV } from '../lib/export'
+import { Card, Empty, PageHeader } from '../components/common/Card'
+import HoldToConfirm from '../components/interactions/HoldToConfirm'
+import OriginAwareMenu from '../components/interactions/OriginAwareMenu'
+import TapPillGlide from '../components/interactions/TapPillGlide'
+import SearchExpand from '../components/interactions/SearchExpand'
+import { clearHistory, deleteEntry, useHistory } from '../services/historyStorage'
+import { labelOf, pct, tierOf } from '../utils/riskHelpers'
+import { downloadCSV } from '../utils/downloadCsv'
 
 const FILTERS = [['all', 'All'], ['Low Risk', 'Low'], ['Moderate Risk', 'Moderate'], ['High Risk', 'High']]
 
@@ -23,7 +23,7 @@ function matches(h, q) {
   return q.toLowerCase().split(/\s+/).every(term => hay.includes(term))
 }
 
-export default function History({ loadIntoForm }) {
+export default function HistoryPage({ loadIntoForm }) {
   const history = useHistory()
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('all')
@@ -51,7 +51,7 @@ export default function History({ loadIntoForm }) {
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/[0.05] px-4 py-3">
-          <PillGroup size="sm" label="Filter by risk" options={FILTERS} value={filter} onChange={setFilter} />
+          <TapPillGlide size="sm" label="Filter by risk" options={FILTERS} value={filter} onChange={setFilter} />
           <SearchExpand value={q} onChange={setQ} placeholder="Search date, age, risk…" />
         </div>
 
@@ -102,7 +102,7 @@ export default function History({ loadIntoForm }) {
                           </span>
                         </td>
                         <td className="px-2 text-right">
-                          <OriginMenu
+                          <OriginAwareMenu
                             label="Assessment actions"
                             width={190}
                             items={[

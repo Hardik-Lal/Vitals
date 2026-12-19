@@ -7,7 +7,7 @@ const MAX = 8 // degrees
  * Card that tilts with the *velocity* of the pointer moving across it, like it is
  * being dragged through air, then settles back flat when the pointer stops.
  */
-export default function TiltCard({ children, className = '', as = 'div', ...rest }) {
+export default function VelocityTilt({ children, className = '', as = 'div', ...rest }) {
   const reduce = useReducedMotion()
   const rx = useSpring(0, { stiffness: 180, damping: 14 })
   const ry = useSpring(0, { stiffness: 180, damping: 14 })

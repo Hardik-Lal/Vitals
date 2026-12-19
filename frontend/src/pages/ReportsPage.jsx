@@ -1,11 +1,11 @@
 import { motion } from 'framer-motion'
 import { ChevronDown, Download, Droplets, FileJson, FileText, Heart, Printer, Scale, Wind } from 'lucide-react'
-import { Card, CardHeader, Empty, PageHeader } from '../components/ui/Card'
-import RiskGauge from '../components/ui/RiskGauge'
-import OriginMenu from '../components/ui/OriginMenu'
-import { downloadCSV } from '../lib/export'
-import { useHistory } from '../lib/history'
-import { labelOf, pct, recommendations, tierOf } from '../lib/risk'
+import { Card, CardHeader, Empty, PageHeader } from '../components/common/Card'
+import RiskGauge from '../components/common/RiskGauge'
+import OriginAwareMenu from '../components/interactions/OriginAwareMenu'
+import { downloadCSV } from '../utils/downloadCsv'
+import { useHistory } from '../services/historyStorage'
+import { labelOf, pct, recommendations, tierOf } from '../utils/riskHelpers'
 
 const STATUS = {
   normal: ['bg-teal-50 border-teal-200', 'bg-teal-600', 'Normal'],
@@ -67,7 +67,7 @@ function Change({ prev, now }) {
   )
 }
 
-export default function Reports({ latest }) {
+export default function ReportsPage({ latest }) {
   const history = useHistory()
   if (!latest) {
     return (
@@ -104,7 +104,7 @@ export default function Reports({ latest }) {
         title="Health Report"
         sub={`Assessment from ${new Date(latest.timestamp ?? Date.now()).toLocaleString()}`}
         right={
-          <OriginMenu
+          <OriginAwareMenu
             label="Export report"
             items={exportItems}
             trigger={p => (

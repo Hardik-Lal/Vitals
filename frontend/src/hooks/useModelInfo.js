@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { getMetadata } from './api'
+import { getModelInfo } from '../services/backendApi'
 
-export function useMetadata() {
+export function useModelInfo() {
   const [state, setState] = useState({ meta: null, error: null })
   useEffect(() => {
     let alive = true
-    getMetadata().then(meta => alive && setState({ meta, error: null }))
+    getModelInfo().then(meta => alive && setState({ meta, error: null }))
       .catch(error => alive && setState({ meta: null, error: error.message }))
     return () => { alive = false }
   }, [])

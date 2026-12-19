@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { checkHealth } from '../../lib/api'
+import { checkHealth } from '../../services/backendApi'
 import { NAV } from './Sidebar'
 
 const titles = Object.fromEntries(NAV.flatMap(s => s.items).map(i => [i.id, i.label]))

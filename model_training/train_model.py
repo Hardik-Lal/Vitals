@@ -18,8 +18,8 @@ decision threshold is picked from out-of-fold predictions; the test split is
 touched exactly once, for the final report.
 
 Usage:
-    python ml/train.py --data "../Minor Work/data/cardio.csv"
-Writes backend/model.joblib and backend/model_metadata.json.
+    python model_training/train_model.py            (reads model_training/data/cardio.csv)
+Writes backend/trained_model/model.joblib and backend/trained_model/model_metadata.json.
 """
 import argparse
 import json
@@ -138,8 +138,8 @@ def shap_importance(model, X, n=4000):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default=str(ROOT.parent / "Minor Work" / "data" / "cardio.csv"))
-    ap.add_argument("--out", default=str(ROOT / "backend"))
+    ap.add_argument("--data", default=str(ROOT / "model_training" / "data" / "cardio.csv"))
+    ap.add_argument("--out", default=str(ROOT / "backend" / "trained_model"))
     args = ap.parse_args()
 
     X, y, data_info = load_and_clean(args.data)

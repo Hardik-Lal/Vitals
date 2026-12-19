@@ -8,7 +8,7 @@ const glide = { type: 'spring', stiffness: 500, damping: 36 }
  * and each tap gives a small press. Behaves as a radiogroup with arrow-key support.
  * options: [[value, label], ...]
  */
-export default function PillGroup({ options, value, onChange, label, size = 'md', full = false }) {
+export default function TapPillGlide({ options, value, onChange, label, size = 'md', full = false }) {
   const refs = useRef([])
   const wrap = useRef(null)
   const [box, setBox] = useState(null)

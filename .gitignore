@@ -6,3 +6,7 @@ __pycache__/
 venv/
 .venv/
 .DS_Store
+
+# Training data is downloaded separately (see model_training/data/README.md)
+model_training/data/*.csv
+.pytest_cache/

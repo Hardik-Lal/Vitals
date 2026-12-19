@@ -1,33 +1,33 @@
 import { useMemo } from 'react'
 import { Doughnut, Line } from 'react-chartjs-2'
 import { Activity, ArrowRight, BarChart3, HeartPulse, LineChart, Target, Users } from 'lucide-react'
-import { grid, pctTick } from '../lib/charts'
-import { Card, CardHeader, Empty } from '../components/ui/Card'
-import RiskGauge from '../components/ui/RiskGauge'
-import MagneticButton from '../components/ui/MagneticButton'
-import TiltCard from '../components/ui/TiltCard'
-import { Handoff, Skeleton } from '../components/ui/Skeleton'
-import { useMetadata } from '../lib/useMetadata'
-import { useHistory } from '../lib/history'
-import { TIER, pct, tierOf } from '../lib/risk'
+import { grid, pctTick } from '../utils/chartSetup'
+import { Card, CardHeader, Empty } from '../components/common/Card'
+import RiskGauge from '../components/common/RiskGauge'
+import MagneticButton from '../components/interactions/MagneticButton'
+import VelocityTilt from '../components/interactions/VelocityTilt'
+import { SkeletonHandoff, Skeleton } from '../components/interactions/SkeletonHandoff'
+import { useModelInfo } from '../hooks/useModelInfo'
+import { useHistory } from '../services/historyStorage'
+import { TIER, pct, tierOf } from '../utils/riskHelpers'
 
 function Stat({ icon: Icon, tint, label, value, note, loading }) {
   return (
-    <TiltCard className="p-4">
+    <VelocityTilt className="p-4">
       <div className="mb-3 grid h-9 w-9 place-items-center rounded-[10px]" style={{ background: tint }}>
         <Icon size={16} color="white" />
       </div>
-      <Handoff loading={loading} skeleton={<><Skeleton className="mb-2 h-6 w-20" /><Skeleton className="h-3 w-28" /></>}>
+      <SkeletonHandoff loading={loading} skeleton={<><Skeleton className="mb-2 h-6 w-20" /><Skeleton className="h-3 w-28" /></>}>
         <div className="font-mono text-[24px] font-semibold leading-none tracking-tight text-slate-900">{value}</div>
         <div className="mt-1.5 text-[12px] text-slate-400">{label}{note && <span className="text-slate-300"> · {note}</span>}</div>
-      </Handoff>
-    </TiltCard>
+      </SkeletonHandoff>
+    </VelocityTilt>
   )
 }
 
-export default function Dashboard({ latest, navigate }) {
+export default function DashboardPage({ latest, navigate }) {
   const history = useHistory()
-  const { meta, error } = useMetadata()
+  const { meta, error } = useModelInfo()
   const loading = !meta && !error
 
   const dist = useMemo(() => {

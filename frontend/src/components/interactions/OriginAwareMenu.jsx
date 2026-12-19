@@ -11,7 +11,7 @@ const W = 220
  *
  * items: [{ label, icon, onSelect, danger, hint }]
  */
-export default function OriginMenu({ trigger, items, label = 'Menu', width = W }) {
+export default function OriginAwareMenu({ trigger, items, label = 'Menu', width = W }) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState(null)
   const btn = useRef(null)

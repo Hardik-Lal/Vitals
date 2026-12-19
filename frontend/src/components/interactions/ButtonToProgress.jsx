@@ -6,7 +6,7 @@ import { Check, X } from 'lucide-react'
  * Button → progress bar. While `onClick` (async) runs, the button's fill becomes a
  * progress bar that eases toward 90%; on success it completes and shows a check.
  */
-export default function ProgressButton({ onClick, children, loadingLabel = 'Analyzing…', doneLabel = 'Done', className = '', ...rest }) {
+export default function ButtonToProgress({ onClick, children, loadingLabel = 'Analyzing…', doneLabel = 'Done', className = '', ...rest }) {
   const [state, setState] = useState('idle') // idle | loading | done | error
   const progress = useMotionValue(0)
   const width = useTransform(progress, v => `${v * 100}%`)

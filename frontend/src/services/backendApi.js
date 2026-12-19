@@ -50,13 +50,13 @@ export async function predictRisk(payload, { onWaking } = {}) {
   return result
 }
 
-let metadataPromise = null
-export function getMetadata() {
-  metadataPromise ??= withWake(() => request('/metadata')).catch(err => {
-    metadataPromise = null
+let modelInfoPromise = null
+export function getModelInfo() {
+  modelInfoPromise ??= withWake(() => request('/metadata')).catch(err => {
+    modelInfoPromise = null
     throw err
   })
-  return metadataPromise
+  return modelInfoPromise
 }
 
 export async function checkHealth() {
